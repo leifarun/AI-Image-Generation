@@ -19,6 +19,7 @@ export interface TaskRow {
   subtemplate_notes: Record<string, string> | null
   subtemplate_models: Record<string, string> | null
   subtemplate_prompts: Record<string, string> | null
+  redo_subtemplate_id: string | null
   status: string
   error_message: string | null
   retry_count: number

@@ -488,10 +488,18 @@ function rowActualCost(row: unknown, index: number): number {
 }
 
 function rowStatus(row: unknown, index: number): string {
+  const current = row as SubtemplateRow
   if (resultFor(row, index)) return 'succeeded'
   if (detail.value?.status === 'failed') return 'failed'
-  if (detail.value?.status === 'generating') {
-    return firstMissingIndex() === index ? 'generating' : 'queued'
+  const redoId = detail.value?.redo_subtemplate_id ?? null
+  if (detail.value?.status === 'generating' || detail.value?.status === 'queued') {
+    if (redoId) {
+      if (current.id === redoId) return detail.value!.status
+      return 'failed'
+    }
+    if (detail.value?.status === 'generating') {
+      return firstMissingIndex() === index ? 'generating' : 'queued'
+    }
   }
   if (detail.value?.status === 'succeeded') return 'succeeded'
   if (detail.value?.status === 'fetching') return 'fetching'
