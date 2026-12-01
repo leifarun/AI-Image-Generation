@@ -85,26 +85,31 @@ async function loadData() {
   }
 }
 
+function randomInt(maxExclusive: number): number {
+  const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive
+  const buf = new Uint32Array(1)
+  while (true) {
+    crypto.getRandomValues(buf)
+    if (buf[0] < limit) return buf[0] % maxExclusive
+  }
+}
+
 function generatePassword(): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
   const lower = 'abcdefghijkmnopqrstuvwxyz'
   const digits = '23456789'
   const symbols = '!@#$%&*'
   const all = upper + lower + digits + symbols
-  const target = new Uint32Array(14)
-  crypto.getRandomValues(target)
   const required = [
-    upper[target[0] % upper.length],
-    lower[target[1] % lower.length],
-    digits[target[2] % digits.length],
-    symbols[target[3] % symbols.length]
+    upper[randomInt(upper.length)],
+    lower[randomInt(lower.length)],
+    digits[randomInt(digits.length)],
+    symbols[randomInt(symbols.length)]
   ]
-  const rest = Array.from(target.slice(4), (value) => all[value % all.length])
+  const rest = Array.from({ length: 10 }, () => all[randomInt(all.length)])
   const chars = [...required, ...rest]
-  const random = new Uint32Array(chars.length)
-  crypto.getRandomValues(random)
   for (let i = chars.length - 1; i > 0; i--) {
-    const j = random[i] % (i + 1)
+    const j = randomInt(i + 1)
     ;[chars[i], chars[j]] = [chars[j], chars[i]]
   }
   return chars.join('')
@@ -255,6 +260,11 @@ onMounted(loadData)
       </el-table-column>
       <el-table-column label="创建时间" width="170">
         <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
+      </el-table-column>
+      <el-table-column label="最近登录" width="170">
+        <template #default="{ row }">
+          {{ row.last_sign_in_at ? formatDateTime(row.last_sign_in_at) : '—' }}
+        </template>
       </el-table-column>
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">

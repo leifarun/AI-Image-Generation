@@ -10,8 +10,6 @@ export interface SessionUser {
   email: string
   name: string
   role: Role
-  /** 预览模式下的虚拟身份，仅用于浏览界面骨架 */
-  preview?: boolean
 }
 
 interface ProfileRow {
@@ -28,9 +26,7 @@ export const useUserStore = defineStore(
 
     const isAuthenticated = computed(() => user.value !== null)
     const role = computed<Role | null>(() => user.value?.role ?? null)
-    const isPreview = computed(() => user.value?.preview === true)
     const name = computed(() => user.value?.name ?? '')
-    const previewModeEnabled = import.meta.env.VITE_PREVIEW_MODE === 'true'
 
     /** 从 profiles 表读取员工资料；校验状态与建档 */
     async function fetchProfile(authUser: User): Promise<SessionUser> {
@@ -125,16 +121,6 @@ export const useUserStore = defineStore(
       }
     }
 
-    function enterPreview() {
-      user.value = {
-        id: 'preview',
-        email: 'preview@local',
-        name: '界面预览',
-        role: 'admin',
-        preview: true
-      }
-    }
-
     function logout() {
       user.value = null
       if (isSupabaseConfigured) {
@@ -146,13 +132,10 @@ export const useUserStore = defineStore(
       user,
       isAuthenticated,
       role,
-      isPreview,
       name,
-      previewModeEnabled,
       login,
       restoreSession,
       applySession,
-      enterPreview,
       logout
     }
   },

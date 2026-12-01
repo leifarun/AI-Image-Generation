@@ -92,15 +92,6 @@ async function handleCommand(command: string) {
         </div>
       </header>
 
-      <el-alert
-        v-if="userStore.isPreview"
-        title="当前为界面预览模式：尚未连接数据库，页面为界面骨架，登录与业务功能将在接通 Supabase 后启用"
-        type="warning"
-        show-icon
-        :closable="false"
-        class="preview-banner"
-      />
-
       <main class="content">
         <router-view v-slot="{ Component }">
           <keep-alive include="DashboardView,TaskListView">
@@ -137,7 +128,7 @@ async function handleCommand(command: string) {
       width: 26px;
       height: 26px;
       border-radius: 6px;
-      background: #185fa5;
+      background: var(--brand-color);
       color: #fff;
       font-size: 12px;
       font-weight: 600;
@@ -187,7 +178,7 @@ async function handleCommand(command: string) {
       width: 26px;
       height: 26px;
       border-radius: 50%;
-      background: #185fa5;
+      background: var(--brand-color);
       color: #fff;
       font-size: 12px;
       display: flex;
@@ -200,10 +191,6 @@ async function handleCommand(command: string) {
       color: #303133;
     }
   }
-}
-
-.preview-banner {
-  flex-shrink: 0;
 }
 
 .content {

@@ -109,6 +109,9 @@ Deno.serve(async (req) => {
 async function processQueue(): Promise<number> {
   let processed = 0
 
+  // 每日维护：清理超期任务及其结果图文件，并回收孤儿文件。
+  await maybeRunMaintenance()
+
   // 0. 自愈：把"生成中超时"的任务重置回排队（防止僵尸任务）
   await healStuckTasks()
 
@@ -150,6 +153,118 @@ async function healStuckTasks(): Promise<void> {
     .lt('updated_at', cutoff)
   if (error) {
     console.error('[自愈] 重置卡死任务时写库失败:', error)
+  }
+}
+
+// 每天最多执行一次的维护：清理超期任务 + 回收孤儿结果图文件。
+async function maybeRunMaintenance(): Promise<void> {
+  try {
+    const today = new Date().toISOString().slice(0, 10)
+    const { data: lastCleanup } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'last_cleanup_date')
+      .maybeSingle()
+    if (lastCleanup?.value === today) return
+
+    const days = await readAutoDeleteDays()
+    await cleanupExpiredTasks(days)
+    await cleanupOrphanResultFiles()
+
+    await supabase.from('system_settings').upsert(
+      { key: 'last_cleanup_date', value: today, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    )
+  } catch (e) {
+    console.error('[维护] 每日清理失败:', e)
+  }
+}
+
+async function readAutoDeleteDays(): Promise<number> {
+  const { data, error } = await supabase
+    .from('system_settings')
+    .select('value')
+    .eq('key', 'auto_delete_days')
+    .maybeSingle()
+  if (error || data == null) return 30
+  const days = typeof data.value === 'number' ? data.value : Number(data.value)
+  return Number.isFinite(days) && days > 0 ? days : 30
+}
+
+function resultStoragePath(imagePath: string): string | null {
+  const marker = '/object/public/task-results/'
+  if (imagePath.includes(marker)) {
+    return imagePath.slice(imagePath.indexOf(marker) + marker.length)
+  }
+  if (imagePath.startsWith('results/')) return imagePath
+  return null
+}
+
+async function cleanupExpiredTasks(days: number): Promise<void> {
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+  const { data: expired, error } = await supabase
+    .from('tasks')
+    .select('id')
+    .lt('created_at', cutoff)
+    .limit(200)
+  if (error) {
+    console.error('[维护] 读取超期任务失败:', error)
+    return
+  }
+
+  for (const task of expired ?? []) {
+    const { data: results } = await supabase
+      .from('task_results')
+      .select('image_path')
+      .eq('task_id', task.id)
+    const paths = (results ?? [])
+      .map((r) => resultStoragePath(r.image_path))
+      .filter((p): p is string => Boolean(p))
+    if (paths.length) {
+      const { error: removeError } = await supabase.storage.from('task-results').remove(paths)
+      if (removeError) {
+        console.error(`[维护] 删除任务 ${task.id} 结果图失败:`, removeError)
+      }
+    }
+    const { error: deleteError } = await supabase.from('tasks').delete().eq('id', task.id)
+    if (deleteError) {
+      console.error(`[维护] 删除任务 ${task.id} 失败:`, deleteError)
+    }
+  }
+}
+
+async function cleanupOrphanResultFiles(): Promise<void> {
+  const { data: topLevel, error } = await supabase
+    .storage
+    .from('task-results')
+    .list('results', { limit: 1000 })
+  if (error) {
+    console.error('[维护] 读取结果桶失败:', error)
+    return
+  }
+
+  for (const entry of topLevel ?? []) {
+    // 顶层目录以任务 UUID 命名；文件记录 id 为 null。
+    if (entry.id !== null) continue
+    const taskId = entry.name
+    const { data: task } = await supabase
+      .from('tasks')
+      .select('id')
+      .eq('id', taskId)
+      .maybeSingle()
+    if (task) continue
+
+    const { data: files } = await supabase
+      .storage
+      .from('task-results')
+      .list(`results/${taskId}`, { limit: 1000 })
+    const paths = (files ?? []).map((file) => `results/${taskId}/${file.name}`)
+    if (paths.length) {
+      const { error: removeError } = await supabase.storage.from('task-results').remove(paths)
+      if (removeError) {
+        console.error(`[维护] 删除孤儿目录 ${taskId} 失败:`, removeError)
+      }
+    }
   }
 }
 
@@ -281,7 +396,28 @@ async function handleTask(taskId: string): Promise<void> {
   // 给管理员看的完整组装预览：所有勾选子模板通过 {{子模板内容}} 进入母模板
   const basePrompt = assemblePrompt(templateContent, ctx)
 
-  await supabase.from('tasks').update({ prompt_assembled: basePrompt }).eq('id', taskId)
+  // 每个子模板自己的组装指令：母模板公共规则 + 对应子模板内容 + 该张自定义要求。
+  const subtemplatePrompts: Record<string, string> = {}
+  subtemplates.forEach((s, subIndex) => {
+    const note = (subtemplateNotes[s.id] ?? '').trim()
+    const hasCustomVariable = Boolean(templateContent?.includes('{{自定义要求}}'))
+    const childContent = hasCustomVariable
+      ? s.content
+      : `${s.content}${note ? `\n\n【自定义要求】\n${note}` : ''}`
+    const promptBase = assemblePrompt(templateContent, {
+      ...ctx,
+      subtemplate_content: childContent,
+      custom_note: note
+    })
+    subtemplatePrompts[s.id] =
+      `${promptBase}\n\n` +
+      `（本次只生成第 ${subIndex + 1}/${imageCount} 张图，对应图序：${s.name}，请严格按照上面规则执行）`
+  })
+
+  await supabase.from('tasks').update({
+    prompt_assembled: basePrompt,
+    subtemplate_prompts: subtemplates.length ? subtemplatePrompts : null
+  }).eq('id', taskId)
 
   // 5. 每次调用只生成下一张，避免多图任务超过函数执行时限。
   //    多图任务按“第一个还没有结果的子模板”顺序生成，支持单张重做。

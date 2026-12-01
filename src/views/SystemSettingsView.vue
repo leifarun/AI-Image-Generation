@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   DEFAULT_SYSTEM_SETTINGS,
@@ -14,32 +14,12 @@ const loading = ref(false)
 const saving = ref(false)
 const form = reactive<SystemSettings>({ ...DEFAULT_SYSTEM_SETTINGS })
 
-const modelOptions = [
-  {
-    value: 'doubao-seedream-5-5-261028',
-    label: 'Doubao-Seedream-5.5'
-  },
-  {
-    value: 'doubao-seedream-5-0-flash-260915',
-    label: 'Doubao-Seedream-5.0-flash'
-  },
-  {
-    value: 'doubao-seedream-5-0-pro-260628',
-    label: 'Doubao-Seedream-5.0-pro'
-  },
-  {
-    value: 'doubao-seedream-5-0-260128',
-    label: 'Doubao-Seedream-5.0-lite'
-  },
-  {
-    value: 'doubao-seedream-4-5-251128',
-    label: 'Doubao-Seedream-4.5'
-  },
-  {
-    value: 'doubao-seedream-4-0-250828',
-    label: 'Doubao-Seedream-4.0'
-  }
-]
+const modelOptions = computed(() =>
+  DOUBAO_IMAGE_PRICES.map((item) => ({
+    value: item.modelId,
+    label: `Doubao-${item.label.replace(/^Seedream /, 'Seedream-')}`
+  }))
+)
 
 const outputFormatOptions = [
   { value: 'jpeg', label: 'JPEG（.jpg）' },

@@ -6,6 +6,17 @@ body,
   padding: 0;
 }
 
+:root {
+  --brand-color: #185fa5;
+  --el-color-primary: #185fa5;
+  --el-color-primary-light-3: #6a94c1;
+  --el-color-primary-light-5: #9bb6d4;
+  --el-color-primary-light-7: #c2d3e5;
+  --el-color-primary-light-8: #d7e2ee;
+  --el-color-primary-light-9: #ecf1f6;
+  --el-color-primary-dark-2: #124c84;
+}
+
 body {
   font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', Arial, sans-serif;

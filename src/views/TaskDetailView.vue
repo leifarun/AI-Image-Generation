@@ -29,6 +29,8 @@ import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { getTaskFailureReason } from '@/constants/task'
+import { assemblePrompt } from '@/utils/prompt'
+import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
 import {
   DOUBAO_IMAGE_PRICES,
   calcImageCost,
@@ -591,63 +593,17 @@ function modelsPayload(): Record<string, string> {
   return payload
 }
 
-interface PromptContext {
-  title: string
-  brand_name: string
-  bullets: string[]
-  images: string[]
-  compliance_redlines: string
-  all_selling_points: string
-  image_count: number
-  asin: string
-  marketplace: string
-  subtemplate_content: string
-  custom_note?: string
-}
-
-function frontAssemblePrompt(template: string | null, ctx: PromptContext): string {
-  const imageText = ctx.images.filter(Boolean).join('\n')
-  const bulletText = ctx.bullets.length
-    ? ctx.bullets.map((item, index) => `${index + 1}. ${item}`).join('\n')
-    : ''
-  const sellingText = ctx.all_selling_points || ''
-  const complianceText = ctx.compliance_redlines || ''
-  const subtemplateText = ctx.subtemplate_content || ''
-
-  const data: Record<string, string> = {
-    '图片数量': String(ctx.image_count),
-    '竞品图片': imageText,
-    '竞品标题': ctx.title,
-    '竞品品牌名': ctx.brand_name,
-    '竞品五点描述': bulletText,
-    '竞品卖点补充': sellingText,
-    '竞品资料': `【竞品图片】\n${imageText}\n【竞品标题】\n${ctx.title}\n【竞品品牌名】\n${ctx.brand_name}\n【竞品五点描述】\n${bulletText}\n【竞品卖点补充】\n${sellingText}`,
-    '子模板内容': subtemplateText,
-    '指定子模版': subtemplateText,
-    '指定子模板': subtemplateText,
-    '违禁词合规红线': complianceText,
-    '自定义要求': ctx.custom_note ?? '',
-    'ASIN': ctx.asin,
-    '站点': ctx.marketplace
-  }
-
-  if (!template) {
-    return `请根据以下竞品资料生成营销图：\n\n【竞品标题】\n${ctx.title || '（无）'}\n\n【竞品品牌名】\n${ctx.brand_name || '（无）'}\n\n【竞品五点描述】\n${bulletText || '（无）'}\n\n【竞品卖点补充】\n${sellingText || '（无）'}\n\n【违禁词合规红线】\n${complianceText || '（无）'}`
-  }
-
-  const variablePattern = /\{\{(图片数量|竞品图片|竞品标题|竞品品牌名|竞品五点描述|竞品卖点补充|竞品资料|子模板内容|指定子模版|指定子模板|违禁词合规红线|自定义要求|ASIN|站点)\}\}/g
-  let resolved = template
-  for (let pass = 0; pass < 4; pass++) {
-    const next = resolved.replace(variablePattern, (_, key: string) => data[key] ?? '')
-    if (next === resolved) break
-    resolved = next
-  }
-  return resolved
-}
-
 function openRowPrompt(row: unknown, index: number): void {
   if (!detail.value) return
   const current = row as SubtemplateRow
+  const stored = current.id ? detail.value.subtemplate_prompts?.[current.id] : undefined
+  if (stored) {
+    const child = current.id ? templates.value.find((item) => item.id === current.id) : null
+    activePromptTitle.value = `组装后的 AI 指令 - ${child?.name ?? current.name}`
+    activePromptText.value = stored
+    showPrompt.value = true
+    return
+  }
   const parent = detail.value.template_id
     ? templates.value.find((item) => item.id === detail.value!.template_id)
     : null
@@ -668,7 +624,7 @@ function openRowPrompt(row: unknown, index: number): void {
     .map((item) => item.trim())
     .filter(Boolean)
 
-  const promptBase = frontAssemblePrompt(parent?.content ?? null, {
+  const promptBase = assemblePrompt(parent?.content ?? null, {
     title: productForm.product_title.trim(),
     brand_name: productForm.brand_name.trim(),
     bullets,
@@ -1195,12 +1151,12 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <el-dialog v-if="detail && isAdmin" v-model="showPrompt" :title="activePromptTitle" width="720px">
-      <pre class="prompt-full">{{ activePromptText || '—' }}</pre>
-      <template #footer>
-        <el-button @click="showPrompt = false">关闭</el-button>
-      </template>
-    </el-dialog>
+    <AssembledPromptDialog
+      v-if="detail && isAdmin"
+      v-model="showPrompt"
+      :title="activePromptTitle"
+      :text="activePromptText"
+    />
   </div>
 </template>
 
@@ -1339,18 +1295,6 @@ onBeforeUnmount(() => {
   color: #606266;
   white-space: pre-wrap;
   max-height: 180px;
-  overflow: auto;
-}
-
-.prompt-full {
-  margin: 0;
-  padding: 12px;
-  background: #f5f7fa;
-  border-radius: 6px;
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 60vh;
   overflow: auto;
 }
 

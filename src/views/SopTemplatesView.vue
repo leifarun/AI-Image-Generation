@@ -311,7 +311,7 @@ onMounted(load)
 
         <el-table-column label="指令内容" min-width="320">
           <template #default="{ row }">
-            <span class="content-preview">{{ row.content }}</span>
+            <span class="content-preview" :title="row.content">{{ row.content }}</span>
           </template>
         </el-table-column>
 
@@ -464,12 +464,15 @@ onMounted(load)
 }
 
 .content-preview {
-  display: inline-block;
   max-width: 100%;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
   vertical-align: middle;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .role-tag {

@@ -11,6 +11,7 @@ export interface StaffRow {
   status: StaffStatus
   created_at: string
   updated_at: string
+  last_sign_in_at: string | null
 }
 
 export interface CreateStaffInput {
@@ -32,9 +33,7 @@ export interface UpdateStaffInput {
 export async function fetchStaff(): Promise<StaffRow[]> {
   const supabase = requireSupabase()
   const { data, error } = await supabase
-    .from('profiles')
-    .select('id, name, login_id, role, status, created_at, updated_at')
-    .order('created_at', { ascending: true })
+    .rpc('list_staff')
 
   if (error) throw new Error(error.message)
   return (data ?? []) as StaffRow[]

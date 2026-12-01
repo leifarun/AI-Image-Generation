@@ -94,7 +94,7 @@ async function handleLogin() {
         width: 40px;
         height: 40px;
         border-radius: 10px;
-        background: #185fa5;
+        background: var(--brand-color);
         color: #fff;
         font-size: 16px;
         font-weight: 600;
@@ -128,10 +128,6 @@ async function handleLogin() {
       text-align: center;
     }
 
-    .preview-entry {
-      margin-top: 12px;
-      text-align: center;
-    }
   }
 }
 </style>

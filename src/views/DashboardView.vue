@@ -2,7 +2,15 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
+import {
+  CircleCheck,
+  CircleClose,
+  Clock,
+  Coin,
+  DataLine,
+  Picture,
+  Refresh
+} from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import {
   fetchDashboardSummary,
@@ -21,6 +29,7 @@ interface StatCard {
   value: number | string
   tone: string
   filter?: DashboardTaskFilter
+  icon?: unknown
 }
 
 defineOptions({ name: 'DashboardView' })
@@ -57,13 +66,13 @@ const filterOptions: Array<{ label: string; value: DashboardTaskFilter }> = [
 ]
 
 const stats = computed<StatCard[]>(() => [
-  { label: '累计任务', value: summary.value.totalTasks, tone: 'blue', filter: 'all' },
-  { label: '排队中', value: summary.value.queued, tone: 'amber', filter: 'queued' },
-  { label: '处理中', value: summary.value.processing, tone: 'green', filter: 'processing' },
-  { label: '累计完成', value: summary.value.totalSucceeded, tone: 'green', filter: 'succeeded' },
-  { label: '累计失败', value: summary.value.totalFailed, tone: 'red', filter: 'failed' },
-  { label: '累计出图', value: summary.value.totalImages, tone: 'blue' },
-  { label: '累计成本', value: formatMoney(summary.value.totalCost), tone: 'green' }
+  { label: '累计任务', value: summary.value.totalTasks, tone: 'blue', filter: 'all', icon: DataLine },
+  { label: '排队中', value: summary.value.queued, tone: 'amber', filter: 'queued', icon: Clock },
+  { label: '处理中', value: summary.value.processing, tone: 'blue', filter: 'processing', icon: Refresh },
+  { label: '累计完成', value: summary.value.totalSucceeded, tone: 'green', filter: 'succeeded', icon: CircleCheck },
+  { label: '累计失败', value: summary.value.totalFailed, tone: 'red', filter: 'failed', icon: CircleClose },
+  { label: '累计出图', value: summary.value.totalImages, tone: 'blue', icon: Picture },
+  { label: '累计成本', value: formatMoney(summary.value.totalCost), tone: 'green', icon: Coin }
 ])
 
 function progressText(row: { result_count?: number | null; image_count?: number | null }): string {
@@ -207,7 +216,12 @@ onBeforeUnmount(() => {
         @click="handleStatClick(card)"
         @keyup.enter="handleStatClick(card)"
       >
-        <div class="stat-label">{{ card.label }}</div>
+        <div class="stat-label">
+          <el-icon v-if="card.icon" class="stat-icon">
+            <component :is="card.icon" />
+          </el-icon>
+          <span>{{ card.label }}</span>
+        </div>
         <div class="stat-value">{{ card.value }}</div>
         <div v-if="card.filter" class="stat-hint">点击查看明细</div>
       </el-card>
@@ -344,8 +358,15 @@ onBeforeUnmount(() => {
   }
 
   .stat-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 13px;
     color: #909399;
+  }
+
+  .stat-icon {
+    font-size: 15px;
   }
 
   .stat-value {

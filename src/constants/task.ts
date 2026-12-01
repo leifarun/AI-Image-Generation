@@ -10,7 +10,6 @@ export interface TaskStatusDef {
 
 export const TASK_STATUS_LIST: TaskStatusDef[] = [
   { value: 'pending_fetch', label: '待抓取', type: 'info' },
-  { value: 'fetching', label: '抓取中', type: 'primary' },
   { value: 'queued', label: '排队中', type: 'primary' },
   { value: 'generating', label: '生成中', type: 'primary' },
   { value: 'succeeded', label: '已完成', type: 'success' },
