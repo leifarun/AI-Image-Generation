@@ -36,27 +36,6 @@ export const DOUBAO_IMAGE_PRICES: DoubaoImagePrice[] = [
     outputPrice: 0.12,
     inputPrice: 0,
     inputFirstFree: false
-  },
-  {
-    modelId: 'doubao-seedream-5-0-260128',
-    label: 'Seedream 5.0 Lite',
-    outputPrice: 0.22,
-    inputPrice: 0,
-    inputFirstFree: false
-  },
-  {
-    modelId: 'doubao-seedream-4-5-251128',
-    label: 'Seedream 4.5',
-    outputPrice: 0.25,
-    inputPrice: 0,
-    inputFirstFree: false
-  },
-  {
-    modelId: 'doubao-seedream-4-0-250828',
-    label: 'Seedream 4.0',
-    outputPrice: 0.2,
-    inputPrice: 0,
-    inputFirstFree: false
   }
 ]
 

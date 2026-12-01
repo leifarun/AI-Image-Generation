@@ -18,7 +18,7 @@ export interface SystemSettings {
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   max_concurrent_tasks: 2,
-  default_doubao_model: 'doubao-seedream-4-5-251128',
+  default_doubao_model: FALLBACK_DOUBAO_MODEL_ID,
   marketplaces: ['US', 'UK', 'DE', 'JP', 'CA', 'FR', 'IT', 'ES', 'AU', 'AE', 'SA'],
   output_width: 1600,
   output_height: 1600,

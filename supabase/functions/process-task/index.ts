@@ -13,7 +13,7 @@ const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ARK_API_KEY = Deno.env.get('ARK_API_KEY') || ''
 const ARK_BASE_URL = Deno.env.get('ARK_BASE_URL') || 'https://ark.cn-beijing.volces.com/api/v3'
 
-const FALLBACK_DOUBAO_MODEL = Deno.env.get('DOUBAO_MODEL') || 'doubao-seedream-4-5-251128'
+const FALLBACK_DOUBAO_MODEL = Deno.env.get('DOUBAO_MODEL') || 'doubao-seedream-5-5-261028'
 const DOUBAO_REQUEST_TIMEOUT_MS = 145_000
 const RESULT_IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000
 const EDGE_WALL_CLOCK_LIMIT_MS = 145_000
