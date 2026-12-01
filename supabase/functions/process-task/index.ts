@@ -51,6 +51,7 @@ interface TaskRow {
   subtemplate_ids: string[] | null
   subtemplate_notes: Record<string, string> | null
   subtemplate_models: Record<string, string> | null
+  redo_subtemplate_id: string | null
 }
 
 interface RuntimeSettings {
@@ -433,7 +434,12 @@ async function handleTask(taskId: string): Promise<void> {
     console.log(`[task ${taskId}] 已生成 ${generated}/${imageCount} 张`)
 
     let index = -1
-    if (subtemplates.length) {
+    const redoSubtemplateId = t.redo_subtemplate_id ?? null
+    if (redoSubtemplateId && subtemplates.length) {
+      // 单张重做：只生成被点中的那一张，不再从“第一个缺图”开始补齐。
+      index = subtemplates.findIndex((s) => s.id === redoSubtemplateId)
+      if (index < 0) index = subtemplates.length ? 0 : -1
+    } else if (subtemplates.length) {
       const hasMappedResults = (existingResults ?? []).some((r) => Boolean(r.subtemplate_id))
       if (!hasMappedResults) {
         // 历史任务的结果没有子模板关联，继续按生成数量顺序推进。
@@ -550,26 +556,49 @@ async function handleTask(taskId: string): Promise<void> {
       throw new Error(`写入成本流水失败：${costInsertError.message}`)
     }
 
-    const allDone = subtemplates.length
-      ? subtemplates.every(
-          (s) =>
-            s.id === child?.id ||
-            (existingResults ?? []).some((r) => r.subtemplate_id === s.id)
-        )
-      : generated + 1 >= imageCount
-    if (allDone) {
-      console.log(`[task ${taskId}] 全部生成完成，共 ${generated + 1} 张`)
-      await supabase.from('tasks').update({
-        status: 'succeeded',
-        completed_at: new Date().toISOString()
-      }).eq('id', taskId)
+    if (redoSubtemplateId) {
+      // 单张重做完成后，只结算这一张，不再自动补齐其它缺失图片。
+      const stillMissing = subtemplates.filter(
+        (s) =>
+          s.id !== child?.id &&
+          !(existingResults ?? []).some((r) => r.subtemplate_id === s.id)
+      )
+      const updatePayload: Record<string, unknown> = { redo_subtemplate_id: null }
+      if (stillMissing.length === 0) {
+        updatePayload.status = 'succeeded'
+        updatePayload.error_message = null
+        updatePayload.completed_at = new Date().toISOString()
+        console.log(`[task ${taskId}] 单张重做完成，任务全部图片已齐全`)
+      } else {
+        updatePayload.status = 'failed'
+        updatePayload.error_message =
+          `本次仅重做「${child?.name ?? `图${index + 1}`}」，其余图片仍缺：` +
+          stillMissing.map((s) => s.name).join('、')
+        updatePayload.completed_at = null
+      }
+      await supabase.from('tasks').update(updatePayload).eq('id', taskId)
     } else {
-      // 还有剩余图片，回到排队，等待下一次调度继续生成
-      await supabase.from('tasks').update({
-        status: 'queued',
-        retry_count: 0,
-        error_message: null
-      }).eq('id', taskId)
+      const allDone = subtemplates.length
+        ? subtemplates.every(
+            (s) =>
+              s.id === child?.id ||
+              (existingResults ?? []).some((r) => r.subtemplate_id === s.id)
+          )
+        : generated + 1 >= imageCount
+      if (allDone) {
+        console.log(`[task ${taskId}] 全部生成完成，共 ${generated + 1} 张`)
+        await supabase.from('tasks').update({
+          status: 'succeeded',
+          completed_at: new Date().toISOString()
+        }).eq('id', taskId)
+      } else {
+        // 还有剩余图片，回到排队，等待下一次调度继续生成
+        await supabase.from('tasks').update({
+          status: 'queued',
+          retry_count: 0,
+          error_message: null
+        }).eq('id', taskId)
+      }
     }
   } catch (e) {
     console.error(`[task ${taskId}] 豆包生成失败:`, e)
