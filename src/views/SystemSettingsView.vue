@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   DEFAULT_SYSTEM_SETTINGS,
@@ -11,6 +12,11 @@ import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketp
 import { DOUBAO_IMAGE_PRICES } from '@/constants/pricing'
 
 const loading = ref(false)
+const route = useRoute()
+const category = computed(() => {
+  const c = route.query.category
+  return typeof c === 'string' && ['video', 'aplus'].includes(c) ? c : 'image'
+})
 const saving = ref(false)
 const form = reactive<SystemSettings>({ ...DEFAULT_SYSTEM_SETTINGS })
 
@@ -59,7 +65,10 @@ onMounted(load)
 
 <template>
   <div class="settings-page" v-loading="loading">
-    <el-card shadow="never">
+    <el-card v-if="category !== 'image'" shadow="never">
+      <el-empty description="功能待开发中" :image-size="96" />
+    </el-card>
+    <el-card v-else shadow="never">
       <template #header>
         <div class="card-head">
           <span>系统设置（管理员专属）</span>

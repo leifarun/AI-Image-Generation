@@ -9,11 +9,19 @@ export interface TaskStatusDef {
 }
 
 export const TASK_STATUS_LIST: TaskStatusDef[] = [
-  { value: 'pending_fetch', label: '待抓取', type: 'info' },
-  { value: 'queued', label: '排队中', type: 'primary' },
-  { value: 'generating', label: '生成中', type: 'primary' },
-  { value: 'succeeded', label: '已完成', type: 'success' },
-  { value: 'failed', label: '失败', type: 'danger' }
+  { value: 'pending_fetch', label: '等待运行', type: 'primary' },
+  { value: 'queued', label: '等待运行', type: 'primary' },
+  { value: 'generating', label: '等待运行', type: 'primary' },
+  { value: 'partial_success', label: '部分成功', type: 'warning' },
+  { value: 'partial_failure', label: '部分失败', type: 'danger' },
+  { value: 'succeeded', label: '运行成功', type: 'success' },
+  { value: 'failed', label: '运行失败', type: 'danger' }
+]
+
+export const IMAGE_STATUS_LIST: TaskStatusDef[] = [
+  { value: 'waiting', label: '等待运行', type: 'primary' },
+  { value: 'succeeded', label: '运行成功', type: 'success' },
+  { value: 'failed', label: '运行失败', type: 'danger' }
 ]
 
 export const FETCH_FAILURE_REASON = '竞品资料抓取失败（反爬、ASIN 找不到、网络错误等）'
@@ -27,7 +35,7 @@ export function getTaskFailureReason(
   return ''
 }
 
-const STATUS_MAP = new Map(TASK_STATUS_LIST.map((s) => [s.value, s]))
+const STATUS_MAP = new Map([...TASK_STATUS_LIST, ...IMAGE_STATUS_LIST].map((s) => [s.value, s]))
 
 export function getStatusDef(value: string | null | undefined): TaskStatusDef {
   return STATUS_MAP.get(value ?? '') ?? { value: value ?? '', label: value ?? '未知', type: 'info' }
