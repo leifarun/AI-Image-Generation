@@ -28,6 +28,7 @@ import {
 import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
+import { getTaskFailureReason } from '@/constants/task'
 import { assemblePrompt } from '@/utils/prompt'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
 import {
@@ -47,8 +48,6 @@ interface DetailResult {
   model: string | null
   reference_count: number
   subtemplate_id: string | null
-  status: string
-  error_message: string | null
 }
 
 interface SubtemplateRow {
@@ -92,7 +91,6 @@ const supportedMarketplaces = ref<string[]>([])
 const createForm = reactive({
   asin: '',
   marketplace: 'US',
-  type: 'image' as 'image' | 'aplus' | 'video',
   selling_points: '',
   template_id: null as string | null,
   model: ''
@@ -491,17 +489,21 @@ function rowActualCost(row: unknown, index: number): number {
 
 function rowStatus(row: unknown, index: number): string {
   const current = row as SubtemplateRow
-  const result = resultFor(row, index)
-  if (result) return result.status === 'failed' ? 'failed' : result.status === 'waiting' ? 'waiting' : 'succeeded'
+  if (resultFor(row, index)) return 'succeeded'
+  if (detail.value?.status === 'failed') return 'failed'
   const redoId = detail.value?.redo_subtemplate_id ?? null
-  if (redoId && current.id !== redoId) return 'failed'
-  return 'waiting'
-}
-
-function rowError(row: unknown, index: number): string {
-  const result = resultFor(row, index)
-  if (result?.status === 'failed') return result.error_message ?? '生成失败'
-  return '—'
+  if (detail.value?.status === 'generating' || detail.value?.status === 'queued') {
+    if (redoId) {
+      if (current.id === redoId) return detail.value!.status
+      return 'failed'
+    }
+    if (detail.value?.status === 'generating') {
+      return firstMissingIndex() === index ? 'generating' : 'queued'
+    }
+  }
+  if (detail.value?.status === 'succeeded') return 'succeeded'
+  if (detail.value?.status === 'fetching') return 'fetching'
+  return 'queued'
 }
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -653,10 +655,6 @@ function openRowPrompt(row: unknown, index: number): void {
 }
 
 async function submitCreate() {
-  if (createForm.type !== 'image') {
-    ElMessage.warning('该生成类型功能待开发中')
-    return
-  }
   if (!createForm.asin.trim()) {
     ElMessage.warning('请输入 ASIN')
     return
@@ -684,7 +682,6 @@ async function submitCreate() {
     const id = await createTask({
       asin: createForm.asin,
       marketplace: createForm.marketplace,
-      type: createForm.type,
       selling_points: createForm.selling_points,
       template_id: createForm.template_id,
       subtemplate_ids: selectedChildren.value.length ? selectedSubtemplateIds.value : [],
@@ -827,15 +824,6 @@ onBeforeUnmount(() => {
       <el-form label-position="top">
         <el-row :gutter="16">
           <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="生成类型" required>
-              <el-select v-model="createForm.type" style="width: 100%">
-                <el-option label="图片" value="image" />
-                <el-option label="A+ 页面" value="aplus" />
-                <el-option label="视频" value="video" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="8">
             <el-form-item label="ASIN（亚马逊商品编号）" required>
               <el-input v-model="createForm.asin" placeholder="例如 B0XXXXXXXX" clearable />
             </el-form-item>
@@ -930,6 +918,15 @@ onBeforeUnmount(() => {
           {{ formatMoney(Number(detail.actual_cost ?? 0)) }}
         </el-descriptions-item>
         <el-descriptions-item label="竞品卖点补充" :span="3">{{ detail.selling_points || '—' }}</el-descriptions-item>
+        <el-descriptions-item
+          v-if="detail.error_message || detail.status === 'failed'"
+          label="失败原因"
+          :span="3"
+        >
+          <span class="error-text">
+            {{ getTaskFailureReason(detail.status, detail.error_message) }}
+          </span>
+        </el-descriptions-item>
       </el-descriptions>
     </el-card>
 
@@ -1097,14 +1094,6 @@ onBeforeUnmount(() => {
             <el-button link type="primary" size="small" @click="openRowPrompt(row, $index)">
               查看
             </el-button>
-          </template>
-        </el-table-column>
-        <el-table-column label="失败原因" width="220">
-          <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
-            <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
-              {{ rowError(row, $index) }}
-            </span>
           </template>
         </el-table-column>
         <el-table-column label="当前状态" width="116" align="center">

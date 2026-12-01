@@ -420,61 +420,68 @@ async function handleTask(taskId: string): Promise<void> {
     subtemplate_prompts: subtemplates.length ? subtemplatePrompts : null
   }).eq('id', taskId)
 
-  // 5. 逐图生成：某一张失败只记在该张结果上，继续生成下一张，不连坐整单。
-  const redoSubtemplateId = t.redo_subtemplate_id ?? null
-  const { data: existingResults, error: resultsError } = await supabase
-    .from('task_results')
-    .select('id, subtemplate_id, status')
-    .eq('task_id', taskId)
-    .order('created_at', { ascending: true })
-  if (resultsError) throw new Error(`读取已生成图片失败：${resultsError.message}`)
-
-  const results = existingResults ?? []
-  let child: { id: string; name: string; content: string } | null = null
-  let index = -1
-  if (subtemplates.length) {
-    if (redoSubtemplateId) {
-      index = subtemplates.findIndex((s) => s.id === redoSubtemplateId)
-      if (index >= 0) child = subtemplates[index]
-    } else {
-      const next = subtemplates.findIndex((s) => !results.some((r) => r.subtemplate_id === s.id))
-      if (next >= 0) {
-        index = next
-        child = subtemplates[index]
-      }
-    }
-  } else if (results.length < imageCount) {
-    index = results.length
-  }
-
-  if (!child && subtemplates.length) {
-    await finishTask(taskId, subtemplates, imageCount)
-    return
-  }
-  if (!subtemplates.length && index < 0) {
-    await finishTask(taskId, [], imageCount)
-    return
-  }
-
-  console.log(`[task ${taskId}] 生成第 ${index + 1}/${imageCount} 张`)
-  const childNote = child ? (subtemplateNotes[child.id] ?? '').trim() : ''
-  const generationModel = child
-    ? (subtemplateModels[child.id] || doubaoModel)
-    : doubaoModel
-  const hasCustomNoteVariable = Boolean(templateContent?.includes('{{自定义要求}}'))
-  const childContent = child
-    ? hasCustomNoteVariable
-      ? child.content
-      : `${child.content}${childNote ? `\n\n【自定义要求】\n${childNote}` : ''}`
-    : ''
-  const promptBase = assemblePrompt(templateContent, {
-    ...ctx,
-    subtemplate_content: childContent,
-    custom_note: childNote
-  })
-  const prompt = `${promptBase}\n\n（本次只生成第 ${index + 1}/${imageCount} 张图，对应图序：${child?.name ?? `图${index + 1}`}，请严格按照上面规则执行）`
-
+  // 5. 每次调用只生成下一张，避免多图任务超过函数执行时限。
+  //    多图任务按“第一个还没有结果的子模板”顺序生成，支持单张重做。
   try {
+    const { data: existingResults, error: resultsError } = await supabase
+      .from('task_results')
+      .select('id, subtemplate_id')
+      .eq('task_id', taskId)
+      .order('created_at', { ascending: true })
+    if (resultsError) throw new Error(`读取已生成图片失败：${resultsError.message}`)
+
+    const generated = existingResults?.length ?? 0
+    console.log(`[task ${taskId}] 已生成 ${generated}/${imageCount} 张`)
+
+    let index = -1
+    const redoSubtemplateId = t.redo_subtemplate_id ?? null
+    if (redoSubtemplateId && subtemplates.length) {
+      // 单张重做：只生成被点中的那一张，不再从“第一个缺图”开始补齐。
+      index = subtemplates.findIndex((s) => s.id === redoSubtemplateId)
+      if (index < 0) index = subtemplates.length ? 0 : -1
+    } else if (subtemplates.length) {
+      const hasMappedResults = (existingResults ?? []).some((r) => Boolean(r.subtemplate_id))
+      if (!hasMappedResults) {
+        // 历史任务的结果没有子模板关联，继续按生成数量顺序推进。
+        index = generated < imageCount ? generated : -1
+      } else {
+        index = subtemplates.findIndex(
+          (s) => !(existingResults ?? []).some((r) => r.subtemplate_id === s.id)
+        )
+      }
+    } else {
+      index = generated < imageCount ? generated : -1
+    }
+
+    if (index < 0) {
+      console.log(`[task ${taskId}] 图片已全部生成，标记完成`)
+      await supabase.from('tasks').update({
+        status: 'succeeded',
+        completed_at: new Date().toISOString()
+      }).eq('id', taskId)
+      return
+    }
+
+    console.log(`[task ${taskId}] 生成第 ${index + 1}/${imageCount} 张`)
+    const child = subtemplates[index] ?? null
+    const childNote = child ? (subtemplateNotes[child.id] ?? '').trim() : ''
+    const generationModel = child
+      ? (subtemplateModels[child.id] || doubaoModel)
+      : doubaoModel
+    const hasCustomNoteVariable = Boolean(templateContent?.includes('{{自定义要求}}'))
+    const childContent = child
+      ? hasCustomNoteVariable
+        ? child.content
+        : `${child.content}${childNote ? `\n\n【自定义要求】\n${childNote}` : ''}`
+      : ''
+    const promptBase = assemblePrompt(templateContent, {
+      ...ctx,
+      subtemplate_content: childContent,
+      custom_note: childNote
+    })
+    const prompt = `${promptBase}\n\n（本次只生成第 ${index + 1}/${imageCount} 张图，对应图序：${child?.name ?? `图${index + 1}`}，请严格按照上面规则执行）`
+    // 由函数自己下载参考图并转为 Base64：
+    // 避免豆包侧直接请求 Amazon 图片域名时偶发下载超时。
     const referenceImages = await prepareReferenceImages(
       productImages,
       taskId,
@@ -513,7 +520,6 @@ async function handleTask(taskId: string): Promise<void> {
     } else {
       throw new Error('豆包 API 未返回图片')
     }
-
     const { data: insertedResult, error: resultInsertError } = await supabase
       .from('task_results')
       .insert({
@@ -521,8 +527,7 @@ async function handleTask(taskId: string): Promise<void> {
         image_path: savedPath,
         model: generationModel,
         reference_count: referenceImages.length,
-        subtemplate_id: child?.id ?? null,
-        status: 'succeeded'
+        subtemplate_id: child?.id ?? null
       })
       .select('id')
       .single()
@@ -536,69 +541,84 @@ async function handleTask(taskId: string): Promise<void> {
       runtimeSettings.outputWidth,
       runtimeSettings.outputHeight
     )
-    await supabase.from('task_cost_events').insert({
-      task_id: taskId,
-      result_id: insertedResult.id,
-      subtemplate_id: child?.id ?? null,
-      model: generationModel,
-      reference_count: referenceImages.length,
-      amount: costAmount
-    })
+    const { error: costInsertError } = await supabase
+      .from('task_cost_events')
+      .insert({
+        task_id: taskId,
+        result_id: insertedResult.id,
+        subtemplate_id: child?.id ?? null,
+        model: generationModel,
+        reference_count: referenceImages.length,
+        amount: costAmount
+      })
+    if (costInsertError) {
+      console.error(`[task ${taskId}] 写入成本流水失败:`, costInsertError)
+      throw new Error(`写入成本流水失败：${costInsertError.message}`)
+    }
+
+    if (redoSubtemplateId) {
+      // 单张重做完成后，只结算这一张，不再自动补齐其它缺失图片。
+      const stillMissing = subtemplates.filter(
+        (s) =>
+          s.id !== child?.id &&
+          !(existingResults ?? []).some((r) => r.subtemplate_id === s.id)
+      )
+      const updatePayload: Record<string, unknown> = { redo_subtemplate_id: null }
+      if (stillMissing.length === 0) {
+        updatePayload.status = 'succeeded'
+        updatePayload.error_message = null
+        updatePayload.completed_at = new Date().toISOString()
+        console.log(`[task ${taskId}] 单张重做完成，任务全部图片已齐全`)
+      } else {
+        updatePayload.status = 'failed'
+        updatePayload.error_message =
+          `本次仅重做「${child?.name ?? `图${index + 1}`}」，其余图片仍缺：` +
+          stillMissing.map((s) => s.name).join('、')
+        updatePayload.completed_at = null
+      }
+      await supabase.from('tasks').update(updatePayload).eq('id', taskId)
+    } else {
+      const allDone = subtemplates.length
+        ? subtemplates.every(
+            (s) =>
+              s.id === child?.id ||
+              (existingResults ?? []).some((r) => r.subtemplate_id === s.id)
+          )
+        : generated + 1 >= imageCount
+      if (allDone) {
+        console.log(`[task ${taskId}] 全部生成完成，共 ${generated + 1} 张`)
+        await supabase.from('tasks').update({
+          status: 'succeeded',
+          completed_at: new Date().toISOString()
+        }).eq('id', taskId)
+      } else {
+        // 还有剩余图片，回到排队，等待下一次调度继续生成
+        await supabase.from('tasks').update({
+          status: 'queued',
+          retry_count: 0,
+          error_message: null
+        }).eq('id', taskId)
+      }
+    }
   } catch (e) {
-    console.error(`[task ${taskId}] 第 ${index + 1} 张生成失败:`, e)
-    await supabase.from('task_results').insert({
-      task_id: taskId,
-      image_path: null,
-      model: generationModel,
-      reference_count: 0,
-      subtemplate_id: child?.id ?? null,
-      status: 'failed',
-      error_message: String(e).slice(0, 500)
-    })
+    console.error(`[task ${taskId}] 豆包生成失败:`, e)
+    if (e instanceof Error && e.message.includes(`请求超时（${runtimeSettings.timeoutMs}ms）`)) {
+      await failTask(taskId, `豆包生成失败：${e.message}`)
+      return
+    }
+
+    // 重试 1 次
+    const retry = await supabase.from('tasks').select('retry_count').eq('id', taskId).single()
+    const count = (retry?.data?.retry_count ?? 0) as number
+    if (count < 1) {
+      await supabase.from('tasks').update({
+        status: 'queued',
+        retry_count: count + 1
+      }).eq('id', taskId)
+    } else {
+      await failTask(taskId, `豆包生成失败：${String(e).slice(0, 200)}`)
+    }
   }
-
-  await finishTask(taskId, subtemplates, imageCount)
-}
-
-// 根据逐图结果结算任务状态。
-async function finishTask(
-  taskId: string,
-  subtemplates: Array<{ id: string; name: string; content: string }>,
-  imageCount: number
-): Promise<void> {
-  const { data: rows } = await supabase
-    .from('task_results')
-    .select('subtemplate_id, status')
-    .eq('task_id', taskId)
-
-  const results = rows ?? []
-  let statuses: string[]
-  if (subtemplates.length) {
-    statuses = subtemplates.map(
-      (s) => results.find((r) => r.subtemplate_id === s.id)?.status ?? 'waiting'
-    )
-  } else {
-    statuses = results.map((r) => r.status)
-    while (statuses.length < imageCount) statuses.push('waiting')
-  }
-
-  const hasWaiting = statuses.includes('waiting')
-  const hasSucceeded = statuses.includes('succeeded')
-  const hasFailed = statuses.includes('failed')
-
-  let status = 'succeeded'
-  if (hasWaiting) {
-    status = hasFailed ? 'partial_failure' : hasSucceeded ? 'partial_success' : 'queued'
-  } else if (hasFailed) {
-    status = hasSucceeded ? 'partial_failure' : 'failed'
-  }
-
-  await supabase.from('tasks').update({
-    status,
-    error_message: null,
-    redo_subtemplate_id: null,
-    completed_at: hasWaiting ? null : new Date().toISOString()
-  }).eq('id', taskId)
 }
 
 // 每次处理任务时读取最新设置，前台保存后无需重新部署函数。

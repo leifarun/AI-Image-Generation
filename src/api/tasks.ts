@@ -6,7 +6,6 @@ export interface TaskRow {
   id: string
   asin: string
   marketplace: string
-  type: 'image' | 'aplus' | 'video'
   selling_points: string
   template_id: string | null
   model: string | null
@@ -42,7 +41,6 @@ export interface TaskRow {
 export interface TaskListQuery {
   page: number
   pageSize: number
-  type?: string
   asins?: string[]
   status?: string
   statuses?: string[]
@@ -72,7 +70,6 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
     .range(from, to)
 
   if (query.asins?.length) builder = builder.in('asin', query.asins)
-  if (query.type) builder = builder.eq('type', query.type)
   if (query.status) builder = builder.eq('status', query.status)
   if (query.statuses?.length) builder = builder.in('status', query.statuses)
   if (query.marketplace) builder = builder.eq('marketplace', query.marketplace)
@@ -94,7 +91,6 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
 export interface CreateTaskInput {
   asin: string
   marketplace: string
-  type?: 'image' | 'aplus' | 'video'
   selling_points: string
   template_id: string | null
   subtemplate_ids?: string[]
@@ -140,7 +136,6 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
     .insert({
       asin: input.asin.trim(),
       marketplace: input.marketplace,
-      type: input.type ?? 'image',
       selling_points: input.selling_points.trim(),
       template_id: input.template_id,
       model,
@@ -185,8 +180,6 @@ export async function fetchTaskDetail(id: string): Promise<
       model: string | null
       reference_count: number
       subtemplate_id: string | null
-      status: string
-      error_message: string | null
     }>
     cost_events: TaskCostEvent[]
   }
@@ -202,7 +195,7 @@ export async function fetchTaskDetail(id: string): Promise<
 
   const { data: results, error: resError } = await supabase
     .from('task_results')
-    .select('id, image_path, model, reference_count, subtemplate_id, status, error_message')
+    .select('id, image_path, model, reference_count, subtemplate_id')
     .eq('task_id', id)
     .order('created_at', { ascending: true })
   if (resError) throw new Error(resError.message)
@@ -222,8 +215,6 @@ export async function fetchTaskDetail(id: string): Promise<
       model: string | null
       reference_count: number
       subtemplate_id: string | null
-      status: string
-      error_message: string | null
     }>,
     cost_events: (costEvents ?? []) as TaskCostEvent[]
   }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleClose, Search } from '@element-plus/icons-vue'
 import type { VxeGridProps, VxeGridInstance } from 'vxe-table'
@@ -21,7 +21,6 @@ defineOptions({ name: 'TaskListView' })
 
 const userStore = useUserStore()
 const router = useRouter()
-const route = useRoute()
 const isAdmin = computed(() => userStore.role === 'admin')
 const gridRef = ref<VxeGridInstance>()
 const { width: viewportWidth, height: viewportHeight } = useWindowSize()
@@ -36,11 +35,6 @@ const filters = reactive({
   brand: '',
   creator: '',
   dateRange: [] as string[]
-})
-
-const taskType = computed(() => {
-  const t = route.query.type
-  return typeof t === 'string' && ['image', 'video', 'aplus'].includes(t) ? t : 'image'
 })
 
 const parsedAsins = computed(() =>
@@ -66,7 +60,6 @@ async function loadData() {
     const result = await fetchTasks({
       page: page.current,
       pageSize: page.size,
-      type: taskType.value,
       asins: parsedAsins.value.length ? parsedAsins.value : undefined,
       status: filters.status || undefined,
       marketplace: filters.marketplace || undefined,
@@ -89,7 +82,6 @@ function taskQuery(pageNumber: number, pageSize: number) {
   return {
     page: pageNumber,
     pageSize,
-    type: taskType.value,
     asins: parsedAsins.value.length ? parsedAsins.value : undefined,
     status: filters.status || undefined,
     marketplace: filters.marketplace || undefined,
@@ -385,7 +377,7 @@ watch(gridHeight, (height) => {
 
         <el-button class="reset-button" @click="handleReset">重置</el-button>
         <el-button class="export-button" @click="exportCsv">导出 CSV</el-button>
-        <el-button type="primary" class="create-button" @click="router.push(`/tasks/new?type=${taskType}`)">新建任务</el-button>
+        <el-button type="primary" class="create-button" @click="router.push('/tasks/new')">新建任务</el-button>
       </div>
 
       <vxe-grid

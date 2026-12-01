@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   fetchAllTemplates,
@@ -13,11 +12,6 @@ import {
 import { formatDateTime } from '@/utils/datetime'
 
 const loading = ref(false)
-const route = useRoute()
-const category = computed(() => {
-  const c = route.query.category
-  return typeof c === 'string' && ['video', 'aplus'].includes(c) ? c : 'image'
-})
 const list = ref<SopTemplateRow[]>([])
 
 const dialogVisible = ref(false)
@@ -278,10 +272,7 @@ onMounted(load)
 
 <template>
   <div class="sop-page">
-    <el-card v-if="category !== 'image'" shadow="never">
-      <el-empty description="功能待开发中" :image-size="96" />
-    </el-card>
-    <el-card v-else shadow="never">
+    <el-card shadow="never">
       <template #header>
         <div class="card-head">
           <span>AI 指令 SOP 模板</span>

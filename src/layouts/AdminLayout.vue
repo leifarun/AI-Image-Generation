@@ -9,42 +9,17 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const menus = computed(() => {
-  const items: Array<{ path: string; title: string; adminOnly?: boolean; children?: Array<{ path: string; title: string; children?: Array<{ path: string; title: string }> }> }> = [
+  const items: Array<{ path: string; title: string; adminOnly?: boolean; children?: Array<{ path: string; title: string }> }> = [
     { path: '/dashboard', title: '工作台' },
-    {
-      path: '/tasks',
-      title: '生成任务',
-      children: [
-        { path: '/tasks?type=image', title: '图片任务' },
-        { path: '/tasks?type=video', title: '视频任务' },
-        { path: '/tasks?type=aplus', title: 'A+任务' }
-      ]
-    },
-    {
-      path: '/sop-templates',
-      title: '指令模板',
-      adminOnly: true,
-      children: [
-        { path: '/sop-templates?category=image', title: '图片' },
-        { path: '/sop-templates?category=video', title: '视频' },
-        { path: '/sop-templates?category=aplus', title: 'A+详情页' }
-      ]
-    },
+    { path: '/tasks', title: '生成任务' },
+    { path: '/sop-templates', title: '指令模板', adminOnly: true },
     {
       path: '/settings',
       title: '系统管理',
       adminOnly: true,
       children: [
         { path: '/settings/staff', title: '员工账号' },
-        {
-          path: '/settings/general',
-          title: '系统设置',
-          children: [
-            { path: '/settings/general?category=image', title: '图片' },
-            { path: '/settings/general?category=video', title: '视频' },
-            { path: '/settings/general?category=aplus', title: 'A+详情页' }
-          ]
-        }
+        { path: '/settings/general', title: '系统设置' }
       ]
     }
   ]
@@ -85,15 +60,9 @@ async function handleCommand(command: string) {
         <template v-for="item in menus" :key="item.path">
           <el-sub-menu v-if="item.children" :index="item.path">
             <template #title>{{ item.title }}</template>
-            <template v-for="child in item.children" :key="child.path">
-              <el-sub-menu v-if="child.children" :index="child.path">
-                <template #title>{{ child.title }}</template>
-                <el-menu-item v-for="sub in child.children" :key="sub.path" :index="sub.path">
-                  {{ sub.title }}
-                </el-menu-item>
-              </el-sub-menu>
-              <el-menu-item v-else :index="child.path">{{ child.title }}</el-menu-item>
-            </template>
+            <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">
+              {{ child.title }}
+            </el-menu-item>
           </el-sub-menu>
           <el-menu-item v-else :index="item.path">{{ item.title }}</el-menu-item>
         </template>
