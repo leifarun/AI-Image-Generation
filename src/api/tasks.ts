@@ -36,6 +36,7 @@ export interface TaskRow {
   started_at: string | null
   completed_at: string | null
   first_result_image: string | null
+  result_image_paths?: string[] | null
   /** 关联查询得到的模板名与提交人姓名 */
   template_name?: string
   submitter_name?: string
@@ -349,28 +350,56 @@ export async function retryTaskImage(id: string, subtemplateId: string): Promise
   })
 }
 
-/** 结果图存在私有桶，前端展示需要临时签名地址 */
-async function resolveStoredImageUrl(stored: string): Promise<string> {
-  const supabase = requireSupabase()
+function extractResultPath(stored: string): string | null {
   const marker = '/object/public/task-results/'
-  let path = stored
-  if (stored.includes(marker)) {
-    path = stored.slice(stored.indexOf(marker) + marker.length)
-  } else if (stored.startsWith('results/')) {
-    path = stored
-  } else if (stored.includes('/object/sign/')) {
-    return stored
-  } else if (stored.startsWith('http')) {
-    return stored
-  }
-
-  const { data, error } = await supabase.storage.from('task-results').createSignedUrl(path, 3600)
-  if (error || !data?.signedUrl) return stored
-  return data.signedUrl
+  if (stored.includes(marker)) return stored.slice(stored.indexOf(marker) + marker.length)
+  if (stored.startsWith('results/')) return stored
+  return null
 }
 
+/** 结果图存在私有桶，批量生成临时签名地址（减少请求次数） */
 export async function resolveTaskResultUrls(imagePaths: string[]): Promise<string[]> {
-  return Promise.all(imagePaths.map((path) => resolveStoredImageUrl(path)))
+  if (!imagePaths.length) return []
+  const supabase = requireSupabase()
+  const resolved: Array<string | null> = imagePaths.map((stored) => {
+    if (stored.includes('/object/sign/')) return stored
+    if (stored.startsWith('http') && !stored.includes('/object/public/task-results/')) return stored
+    return null
+  })
+
+  const needed: Array<{ index: number; path: string }> = []
+  imagePaths.forEach((stored, index) => {
+    if (resolved[index] !== null) return
+    const path = extractResultPath(stored)
+    if (path) needed.push({ index, path })
+  })
+
+  if (needed.length) {
+    const paths = needed.map((item) => item.path)
+    const { data, error } = await supabase.storage.from('task-results').createSignedUrls(paths, 3600)
+    if (!error && data) {
+      const byPath = new Map<string, string>()
+      for (const item of data) {
+        if (item.path && item.signedUrl) byPath.set(item.path, item.signedUrl)
+      }
+      needed.forEach(({ index, path }) => {
+        const signed = byPath.get(path)
+        if (signed) resolved[index] = signed
+      })
+    }
+    // 批量失败时逐张兜底
+    const missing = needed.filter(({ index }) => resolved[index] === null)
+    if (missing.length) {
+      await Promise.all(
+        missing.map(async ({ index, path }) => {
+          const { data: one } = await supabase.storage.from('task-results').createSignedUrl(path, 3600)
+          if (one?.signedUrl) resolved[index] = one.signedUrl
+        })
+      )
+    }
+  }
+
+  return imagePaths.map((stored, index) => resolved[index] ?? stored)
 }
 
 /** 上传本地参考图到员工个人目录，并返回 7 天有效的签名地址 */

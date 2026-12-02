@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowRight, Download, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Download, Plus, Upload } from '@element-plus/icons-vue'
 import JSZip from 'jszip'
 import {
   createTask,
@@ -1376,13 +1376,27 @@ onBeforeUnmount(() => {
                 fit="cover"
                 class="reference-thumb"
               />
-              <span v-else class="field-hint">未上传</span>
+              <div
+                v-else
+                class="reference-upload-box"
+                title="上传本地图片"
+                @click="requestReferenceUpload(row)"
+              >
+                <el-icon class="reference-upload-icon"><Plus /></el-icon>
+                <span class="reference-upload-text">上传图片</span>
+              </div>
               <div class="reference-actions">
-                <el-button link type="primary" size="small" @click="requestReferenceUpload(row)">
-                  本地上传
+                <el-button
+                  v-if="referenceImages[row.id]"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="requestReferenceUpload(row)"
+                >
+                  替换
                 </el-button>
                 <el-button link type="primary" size="small" @click="handleReferenceUrl(row)">
-                  URL
+                  {{ referenceImages[row.id] ? 'URL' : 'URL 上传' }}
                 </el-button>
                 <el-button
                   v-if="referenceImages[row.id]"
@@ -1796,6 +1810,35 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+.reference-upload-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 120px;
+  height: 120px;
+  border: 1px dashed #bfc2c7;
+  border-radius: 4px;
+  background: #fafafa;
+  color: #909399;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+
+  &:hover {
+    border-color: #409eff;
+    color: #409eff;
+  }
+}
+
+.reference-upload-icon {
+  font-size: 22px;
+}
+
+.reference-upload-text {
+  font-size: 12px;
 }
 
 .reference-thumb {

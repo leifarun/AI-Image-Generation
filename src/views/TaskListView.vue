@@ -57,6 +57,7 @@ const parsedAsins = computed(() =>
 
 const tableData = ref<TaskRow[]>([])
 const thumbnails = ref<Record<string, string>>({})
+const resultThumbs = ref<Record<string, string[]>>({})
 const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
 const nowTick = ref(Date.now())
 let nowTimer: ReturnType<typeof setInterval> | null = null
@@ -93,26 +94,41 @@ async function loadData() {
 }
 
 async function loadThumbnails(rows: TaskRow[]) {
-  const next: Record<string, string> = {}
+  const next: Record<string, string[]> = {}
   const ids: string[] = []
-  const paths: string[] = []
+  const offsets: number[] = []
+  const allPaths: string[] = []
   for (const row of rows) {
-    if (row.first_result_image) {
-      ids.push(row.id)
-      paths.push(row.first_result_image)
-    }
+    const paths = (
+      row.result_image_paths?.length
+        ? row.result_image_paths
+        : row.first_result_image
+          ? [row.first_result_image]
+          : []
+    ).filter(Boolean)
+    if (!paths.length) continue
+    ids.push(row.id)
+    offsets.push(allPaths.length)
+    allPaths.push(...paths)
   }
-  if (paths.length) {
+  if (allPaths.length) {
     try {
-      const urls = await resolveTaskResultUrls(paths)
+      const urls = await resolveTaskResultUrls(allPaths)
       ids.forEach((id, index) => {
-        next[id] = urls[index] ?? ''
+        const start = offsets[index]
+        const end = index + 1 < offsets.length ? offsets[index + 1] : allPaths.length
+        next[id] = urls.slice(start, end).filter(Boolean)
       })
     } catch {
       // 缩略图签名地址获取失败时忽略，列表仍正常展示
     }
   }
-  thumbnails.value = { ...thumbnails.value, ...next }
+  resultThumbs.value = { ...resultThumbs.value, ...next }
+  const first: Record<string, string> = {}
+  for (const [id, urls] of Object.entries(next)) {
+    if (urls[0]) first[id] = urls[0]
+  }
+  thumbnails.value = { ...thumbnails.value, ...first }
 }
 
 function taskQuery(pageNumber: number, pageSize: number) {
@@ -191,6 +207,11 @@ function waitText(row: TaskRow): string {
 
 function avgText(row: TaskRow): string {
   return formatDurationMs(avgGenerationMs(row.started_at, row.completed_at, row.image_count))
+}
+
+function galleryWidth(row: TaskRow): number {
+  const count = Math.max(1, resultThumbs.value[row.id]?.length ?? 1)
+  return Math.min(820, Math.max(220, count * 104 + 16))
 }
 
 async function exportCsv() {
@@ -452,7 +473,7 @@ watch(gridHeight, (height) => {
           <div class="thumb-cell">
             <el-popover
               placement="right"
-              :width="220"
+              :width="galleryWidth(row)"
               trigger="hover"
               :show-after="120"
               :hide-after="0"
@@ -468,18 +489,23 @@ watch(gridHeight, (height) => {
                 />
                 <img v-else :src="noImageUrl" alt="无图" class="row-thumb row-thumb-empty" />
               </template>
-              <el-image
-                v-if="thumbnails[row.id]"
-                :src="thumbnails[row.id]"
-                fit="contain"
-                class="row-thumb-preview"
-              />
-              <img
-                v-else
-                :src="noImageUrl"
-                alt="无图"
-                class="row-thumb-preview row-thumb-preview-empty"
-              />
+              <div class="thumb-gallery" @click="openResults(row)">
+                <template v-if="resultThumbs[row.id]?.length">
+                  <el-image
+                    v-for="(url, index) in resultThumbs[row.id]"
+                    :key="index"
+                    :src="url"
+                    fit="cover"
+                    class="thumb-gallery-item"
+                  />
+                </template>
+                <img
+                  v-else
+                  :src="noImageUrl"
+                  alt="无图"
+                  class="thumb-gallery-item thumb-gallery-item-empty"
+                />
+              </div>
             </el-popover>
           </div>
         </template>
@@ -655,13 +681,22 @@ watch(gridHeight, (height) => {
   box-sizing: border-box;
 }
 
-.row-thumb-preview {
-  display: block;
-  width: 100%;
-  height: 180px;
+.thumb-gallery {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  cursor: pointer;
 }
 
-.row-thumb-preview-empty {
+.thumb-gallery-item {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  border-radius: 6px;
+  border: 1px solid #ebeef5;
+}
+
+.thumb-gallery-item-empty {
   object-fit: contain;
   background: #f7f8fa;
 }
