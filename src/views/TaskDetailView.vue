@@ -762,8 +762,11 @@ function openRowPrompt(row: unknown, index: number): void {
 function waitText(row: {
   created_at: string
   completed_at: string | null
+  display_status?: string
+  status?: string
 }): string {
-  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value))
+  const isWaiting = (row.display_status || row.status) === 'waiting'
+  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value, isWaiting))
 }
 
 function avgText(row: {
@@ -1124,7 +1127,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="base-info-cell">
           <span class="bi-label">当前状态</span>
-          <span class="bi-value"><StatusTag :status="detail.status" /></span>
+          <span class="bi-value"><StatusTag :status="detail.display_status || detail.status" /></span>
         </div>
         <div class="base-info-cell">
           <span class="bi-label">进度</span>

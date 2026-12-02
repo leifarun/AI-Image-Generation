@@ -404,7 +404,8 @@ async function handleTask(taskId: string): Promise<void> {
       }
       await supabase.from('tasks').update({
         status: 'failed',
-        error_message: fetchFailReason
+        error_message: fetchFailReason,
+        completed_at: new Date().toISOString()
       }).eq('id', taskId)
       return
     }
@@ -1318,7 +1319,8 @@ async function encodeJpegWithinSizeLimit(image: Image, maxBytes: number): Promis
 async function failTask(taskId: string, message: string): Promise<void> {
   const { error } = await supabase.from('tasks').update({
     status: 'failed',
-    error_message: message
+    error_message: message,
+    completed_at: new Date().toISOString()
   }).eq('id', taskId)
   if (error) {
     console.error(`[task ${taskId}] 标记失败时写库也失败（可能仍缺权限）:`, error)

@@ -45,20 +45,21 @@ export function diffMs(
 }
 
 /**
- * 等待时间 = 结束时间 - 递交时间；
- * 任务尚未结束时用“当前时间 - 递交时间”，保证等待时长不为空。
+ * 等待时间：
+ * - 状态为“等待运行”时用“当前时间 - 递交时间”，随页面刷新实时增长；
+ * - 其它已结束状态用“结束时间 - 递交时间”。
  */
 export function waitDurationMs(
   createdAt: string | null | undefined,
   completedAt: string | null | undefined,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  isWaiting: boolean = false
 ): number | null {
   if (!createdAt) return null
   const start = Date.parse(createdAt)
   if (!Number.isFinite(start)) return null
-  const end = completedAt ? Date.parse(completedAt) : nowMs
-  if (!Number.isFinite(end)) return null
-  return end - start
+  if (isWaiting) return Math.max(0, nowMs - start)
+  return diffMs(createdAt, completedAt)
 }
 
 /** 平均生成时间 = (结束时间 - 生成时间) / 图片数量 */

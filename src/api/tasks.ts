@@ -22,8 +22,10 @@ export interface TaskRow {
   subtemplate_prompts: Record<string, string> | null
   redo_subtemplate_id: string | null
   status: string
+  display_status?: string
   image_count: number
   succeeded_count: number
+  failed_count?: number
   result_models: string[] | null
   result_reference_counts: number[] | null
   result_subtemplate_ids: Array<string | null> | null
@@ -82,8 +84,8 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
     .range(from, to)
 
   if (query.asins?.length) builder = builder.in('asin', query.asins)
-  if (query.status) builder = builder.eq('status', query.status)
-  if (query.statuses?.length) builder = builder.in('status', query.statuses)
+  if (query.status) builder = builder.eq('display_status', query.status)
+  if (query.statuses?.length) builder = builder.in('display_status', query.statuses)
   if (query.marketplace) builder = builder.eq('marketplace', query.marketplace)
   if (query.brand) builder = builder.ilike('brand_name', `%${query.brand.trim()}%`)
   if (query.creator) builder = builder.ilike('submitter_name', `%${query.creator.trim()}%`)

@@ -14,7 +14,6 @@ import {
 } from '@/api/tasks'
 import {
   TASK_STATUS_LIST,
-  TASK_WAITING_STATUSES,
   getStatusLabel
 } from '@/constants/task'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
@@ -75,8 +74,7 @@ async function loadData() {
       page: page.current,
       pageSize: page.size,
       asins: parsedAsins.value.length ? parsedAsins.value : undefined,
-      status: filters.status && filters.status !== 'waiting' ? filters.status : undefined,
-      statuses: filters.status === 'waiting' ? [...TASK_WAITING_STATUSES] : undefined,
+      status: filters.status || undefined,
       marketplace: filters.marketplace || undefined,
       brand: filters.brand.trim() || undefined,
       creator: filters.creator.trim() || undefined,
@@ -122,8 +120,7 @@ function taskQuery(pageNumber: number, pageSize: number) {
     page: pageNumber,
     pageSize,
     asins: parsedAsins.value.length ? parsedAsins.value : undefined,
-    status: filters.status && filters.status !== 'waiting' ? filters.status : undefined,
-    statuses: filters.status === 'waiting' ? [...TASK_WAITING_STATUSES] : undefined,
+    status: filters.status || undefined,
     marketplace: filters.marketplace || undefined,
     brand: filters.brand.trim() || undefined,
     creator: filters.creator.trim() || undefined,
@@ -188,7 +185,8 @@ function modelText(row: TaskRow): string {
 }
 
 function waitText(row: TaskRow): string {
-  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value))
+  const isWaiting = (row.display_status || row.status) === 'waiting'
+  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value, isWaiting))
 }
 
 function avgText(row: TaskRow): string {
@@ -204,7 +202,7 @@ async function exportCsv() {
     const body = rows.map((r) => [
       r.msku ?? '',
       r.submitter_name ?? r.creator_name ?? '',
-      getStatusLabel(r.status),
+      getStatusLabel(r.display_status || r.status),
       progressText(r),
       r.asin,
       r.marketplace,
@@ -462,7 +460,7 @@ watch(gridHeight, (height) => {
           </div>
         </template>
         <template #status="{ row }">
-          <StatusTag :status="row.status" />
+          <StatusTag :status="row.display_status || row.status" />
         </template>
         <template #progress="{ row }">
           <span :class="{ 'progress-done': (row.succeeded_count ?? 0) >= row.image_count }">
@@ -613,7 +611,7 @@ watch(gridHeight, (height) => {
 .thumb-cell {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   width: 100%;
 }
 
