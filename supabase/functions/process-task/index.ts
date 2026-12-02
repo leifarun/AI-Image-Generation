@@ -600,8 +600,9 @@ async function handleTask(taskId: string): Promise<void> {
   await finishTask(taskId, subtemplates, imageCount, redoSubtemplateId)
 }
 
-// 根据逐图结果结算任务状态：只要还有待生成的图就回排队，全部结算后区分
-// 全部成功、部分失败、全部失败。
+// 根据逐图结果结算任务状态：
+// - 等待运行（有图待生成）：queued / partial_success / partial_failure
+// - 全部完成：succeeded；全部失败：failed；部分失败：partial_failure
 async function finishTask(
   taskId: string,
   subtemplates: Array<{ id: string; name: string; content: string }>,
@@ -639,7 +640,13 @@ async function finishTask(
 
   let status: string
   if (hasWaiting) {
-    status = 'queued'
+    if (hasFailed && hasSucceeded) {
+      status = 'partial_failure'
+    } else if (hasSucceeded) {
+      status = 'partial_success'
+    } else {
+      status = 'queued'
+    }
   } else if (hasFailed && hasSucceeded) {
     status = 'partial_failure'
   } else if (hasFailed) {
