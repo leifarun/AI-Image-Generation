@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight, Download, Upload } from '@element-plus/icons-vue'
@@ -89,7 +89,9 @@ const pendingReferenceRowId = ref<string | null>(null)
 let resizeHintTimer: ReturnType<typeof setTimeout> | null = null
 let removeResizeListeners: (() => void) | null = null
 let taskPollTimer: ReturnType<typeof setTimeout> | null = null
+let nowTimer: ReturnType<typeof setInterval> | null = null
 let detailRefreshInFlight = false
+const nowTick = ref(Date.now())
 
 const templates = ref<SopTemplateRow[]>([])
 const detail = ref<Awaited<ReturnType<typeof fetchTaskDetail>> | null>(null)
@@ -761,7 +763,7 @@ function waitText(row: {
   created_at: string
   completed_at: string | null
 }): string {
-  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at))
+  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value))
 }
 
 function avgText(row: {
@@ -991,9 +993,16 @@ async function handleRetryRow(row: unknown) {
 
 watch(taskId, initialize, { immediate: true })
 
+onMounted(() => {
+  nowTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 1000)
+})
+
 onBeforeUnmount(() => {
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
+  if (nowTimer) clearInterval(nowTimer)
   removeResizeListeners?.()
 })
 </script>

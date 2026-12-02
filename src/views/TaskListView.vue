@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleClose, Search } from '@element-plus/icons-vue'
@@ -59,6 +59,8 @@ const parsedAsins = computed(() =>
 const tableData = ref<TaskRow[]>([])
 const thumbnails = ref<Record<string, string>>({})
 const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
+const nowTick = ref(Date.now())
+let nowTimer: ReturnType<typeof setInterval> | null = null
 const loading = ref(false)
 const selectedRows = ref<TaskRow[]>([])
 const total = ref(0)
@@ -186,7 +188,7 @@ function modelText(row: TaskRow): string {
 }
 
 function waitText(row: TaskRow): string {
-  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at))
+  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value))
 }
 
 function avgText(row: TaskRow): string {
@@ -276,6 +278,9 @@ function autoLoad() {
 
 onMounted(() => {
   loadData()
+  nowTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 1000)
 })
 
 onActivated(() => {
@@ -283,17 +288,23 @@ onActivated(() => {
   gridRef.value?.recalculate()
 })
 
+onUnmounted(() => {
+  if (nowTimer) clearInterval(nowTimer)
+})
+
 const gridOptions = reactive<VxeGridProps>({
   border: true,
   showOverflow: true,
+  align: 'left',
+  headerAlign: 'center',
   height: gridHeight.value,
   minHeight: 320,
   rowConfig: { keyField: 'id' },
   checkboxConfig: { reserve: true, highlight: true },
   columnConfig: { resizable: true },
   columns: [
-    { type: 'checkbox', width: 44, fixed: 'left' },
-    { type: 'seq', width: 44, fixed: 'left', title: '#' },
+    { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
+    { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
     { title: '图片', width: 64, fixed: 'left', slots: { default: 'image' } },
     { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
     { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
@@ -602,7 +613,7 @@ watch(gridHeight, (height) => {
 .thumb-cell {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
 }
 

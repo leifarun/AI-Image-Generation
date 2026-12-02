@@ -44,12 +44,21 @@ export function diffMs(
   return endTime - startTime
 }
 
-/** 等待时间 = 结束时间 - 递交时间（从递交到完成的整体等待时长） */
+/**
+ * 等待时间 = 结束时间 - 递交时间；
+ * 任务尚未结束时用“当前时间 - 递交时间”，保证等待时长不为空。
+ */
 export function waitDurationMs(
   createdAt: string | null | undefined,
-  completedAt: string | null | undefined
+  completedAt: string | null | undefined,
+  nowMs: number = Date.now()
 ): number | null {
-  return diffMs(createdAt, completedAt)
+  if (!createdAt) return null
+  const start = Date.parse(createdAt)
+  if (!Number.isFinite(start)) return null
+  const end = completedAt ? Date.parse(completedAt) : nowMs
+  if (!Number.isFinite(end)) return null
+  return end - start
 }
 
 /** 平均生成时间 = (结束时间 - 生成时间) / 图片数量 */
