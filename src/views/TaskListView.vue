@@ -295,6 +295,7 @@ const gridOptions = reactive<VxeGridProps>({
   showOverflow: true,
   align: 'left',
   headerAlign: 'center',
+  cellClassName: ({ column }) => (column.title === '图片' ? 'col-image-cell' : ''),
   height: gridHeight.value,
   minHeight: 320,
   rowConfig: { keyField: 'id' },
@@ -303,7 +304,7 @@ const gridOptions = reactive<VxeGridProps>({
   columns: [
     { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
     { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-    { title: '图片', width: 64, fixed: 'left', slots: { default: 'image' } },
+    { title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
     { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
     { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
     {
@@ -449,14 +450,37 @@ watch(gridHeight, (height) => {
       >
         <template #image="{ row }">
           <div class="thumb-cell">
-            <el-image
-              v-if="thumbnails[row.id]"
-              :src="thumbnails[row.id]"
-              fit="cover"
-              lazy
-              class="row-thumb"
-            />
-            <img v-else :src="noImageUrl" alt="无图" class="row-thumb row-thumb-empty" />
+            <el-popover
+              placement="right"
+              :width="220"
+              trigger="hover"
+              :show-after="120"
+              :hide-after="0"
+              popper-class="task-thumb-popover"
+            >
+              <template #reference>
+                <el-image
+                  v-if="thumbnails[row.id]"
+                  :src="thumbnails[row.id]"
+                  fit="cover"
+                  lazy
+                  class="row-thumb"
+                />
+                <img v-else :src="noImageUrl" alt="无图" class="row-thumb row-thumb-empty" />
+              </template>
+              <el-image
+                v-if="thumbnails[row.id]"
+                :src="thumbnails[row.id]"
+                fit="contain"
+                class="row-thumb-preview"
+              />
+              <img
+                v-else
+                :src="noImageUrl"
+                alt="无图"
+                class="row-thumb-preview row-thumb-preview-empty"
+              />
+            </el-popover>
           </div>
         </template>
         <template #status="{ row }">
@@ -613,13 +637,15 @@ watch(gridHeight, (height) => {
   align-items: center;
   justify-content: center;
   width: 100%;
+  height: 100%;
 }
 
 .row-thumb {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: 4px;
   border: 1px solid #ebeef5;
+  cursor: zoom-in;
 }
 
 .row-thumb-empty {
@@ -627,6 +653,35 @@ watch(gridHeight, (height) => {
   background: #f7f8fa;
   padding: 2px;
   box-sizing: border-box;
+}
+
+.row-thumb-preview {
+  display: block;
+  width: 100%;
+  height: 180px;
+}
+
+.row-thumb-preview-empty {
+  object-fit: contain;
+  background: #f7f8fa;
+}
+
+:deep(td.col-image-cell) {
+  padding: 0;
+}
+
+:deep(td.col-image-cell .vxe-cell) {
+  padding: 0;
+  height: 100%;
+}
+
+:deep(td.col-image-cell .vxe-cell--wrapper) {
+  width: 100%;
+  height: 100%;
+}
+
+:global(.task-thumb-popover) {
+  padding: 8px;
 }
 
 .create-button {
