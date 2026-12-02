@@ -10,6 +10,7 @@ export interface PromptContext {
   marketplace: string
   subtemplate_content: string
   custom_note?: string
+  correction_image?: string
 }
 
 /** 与后端 process-task 保持一致的占位符替换逻辑。 */
@@ -35,6 +36,7 @@ export function assemblePrompt(template: string | null, ctx: PromptContext): str
     '指定子模板': subtemplateText,
     '违禁词合规红线': complianceText,
     '自定义要求': ctx.custom_note ?? '',
+    '纠正参考图': ctx.correction_image ?? '',
     'ASIN': ctx.asin,
     '站点': ctx.marketplace
   }
@@ -43,7 +45,7 @@ export function assemblePrompt(template: string | null, ctx: PromptContext): str
     return `请根据以下竞品资料生成营销图：\n\n【竞品标题】\n${ctx.title || '（无）'}\n\n【竞品品牌名】\n${ctx.brand_name || '（无）'}\n\n【竞品五点描述】\n${bulletText || '（无）'}\n\n【竞品卖点补充】\n${sellingText || '（无）'}\n\n【违禁词合规红线】\n${complianceText || '（无）'}`
   }
 
-  const variablePattern = /\{\{(图片数量|竞品图片|竞品标题|竞品品牌名|竞品五点描述|竞品卖点补充|竞品资料|子模板内容|指定子模版|指定子模板|违禁词合规红线|自定义要求|ASIN|站点)\}\}/g
+  const variablePattern = /\{\{(图片数量|竞品图片|竞品标题|竞品品牌名|竞品五点描述|竞品卖点补充|竞品资料|子模板内容|指定子模版|指定子模板|违禁词合规红线|自定义要求|纠正参考图|ASIN|站点)\}\}/g
   let resolved = template
   for (let pass = 0; pass < 4; pass++) {
     const next = resolved.replace(variablePattern, (_, key: string) => data[key] ?? '')

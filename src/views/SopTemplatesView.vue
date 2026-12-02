@@ -48,6 +48,7 @@ const placeholders = [
   { key: '{{违禁词合规红线}}', desc: '违禁词合规红线' },
   { key: '{{竞品资料}}', desc: '全部竞品资料' },
   { key: '{{自定义要求}}', desc: '本张图的自定义要求' },
+  { key: '{{纠正参考图}}', desc: '本张图的纠正参考图' },
   { key: '{{子模板内容}}', desc: '当前子模板内容' }
 ]
 
@@ -79,7 +80,9 @@ const contentPlaceholders = computed(() =>
     ? placeholders.filter(
         (p) => p.key !== '{{子模板内容}}' && p.key !== '{{违禁词合规红线}}'
       )
-    : placeholders.filter((p) => p.key !== '{{自定义要求}}')
+    : placeholders.filter(
+        (p) => p.key !== '{{自定义要求}}' && p.key !== '{{纠正参考图}}'
+      )
 )
 const hasSubtemplateVariable = computed(() => form.content.includes('{{子模板内容}}'))
 
@@ -187,6 +190,7 @@ const previewSamples: Record<string, string> = {
   '{{违禁词合规红线}}': '[示例合规要求]',
   '{{竞品资料}}': '[完整竞品资料示例]',
   '{{自定义要求}}': '[本张图的自定义要求]',
+  '{{纠正参考图}}': '[本张图的纠正参考图]',
   '{{子模板内容}}': '【示例子模板】\n[当前子模板的具体要求]'
 }
 

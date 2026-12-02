@@ -717,7 +717,8 @@ function openRowPrompt(row: unknown, index: number): void {
     asin: detail.value.asin,
     marketplace: detail.value.marketplace,
     subtemplate_content: childContent,
-    custom_note: note
+    custom_note: note,
+    correction_image: current.id ? referenceImages[current.id] ?? '' : ''
   })
 
   activePromptTitle.value = `AI指令 - ${child?.name ?? current.name}`
