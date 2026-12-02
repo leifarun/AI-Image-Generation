@@ -253,6 +253,8 @@ export async function updateTaskProductData(
     brand_name: string
     product_bullets: string[]
     product_images: string[]
+    asin?: string
+    marketplace?: string
   }
 ): Promise<void> {
   const productTitle = data.product_title.trim()
@@ -265,16 +267,20 @@ export async function updateTaskProductData(
   const hasManualData = Boolean(
     productTitle || brandName || productBullets.length || productImages.length
   )
+  const payload: Record<string, unknown> = {
+    product_title: productTitle || null,
+    brand_name: brandName || null,
+    product_bullets: productBullets.length ? productBullets : null,
+    product_images: productImages.length ? productImages : null,
+    fetch_mode: hasManualData ? 'manual' : 'auto'
+  }
+  const asin = data.asin?.trim()
+  if (asin) payload.asin = asin
+  if (data.marketplace) payload.marketplace = data.marketplace
   const supabase = requireSupabase()
   const { error } = await supabase
     .from('tasks')
-    .update({
-      product_title: productTitle || null,
-      brand_name: brandName || null,
-      product_bullets: productBullets.length ? productBullets : null,
-      product_images: productImages.length ? productImages : null,
-      fetch_mode: hasManualData ? 'manual' : 'auto'
-    })
+    .update(payload)
     .eq('id', id)
   if (error) throw new Error(error.message)
 }

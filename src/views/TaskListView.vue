@@ -58,6 +58,7 @@ const parsedAsins = computed(() =>
 
 const tableData = ref<TaskRow[]>([])
 const thumbnails = ref<Record<string, string>>({})
+const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
 const loading = ref(false)
 const selectedRows = ref<TaskRow[]>([])
 const total = ref(0)
@@ -446,7 +447,7 @@ watch(gridHeight, (height) => {
               lazy
               class="row-thumb"
             />
-            <span v-else class="no-image">无图</span>
+            <img v-else :src="noImageUrl" alt="无图" class="row-thumb row-thumb-empty" />
           </div>
         </template>
         <template #status="{ row }">
@@ -612,9 +613,11 @@ watch(gridHeight, (height) => {
   border: 1px solid #ebeef5;
 }
 
-.no-image {
-  font-size: 12px;
-  color: #c0c4cc;
+.row-thumb-empty {
+  object-fit: contain;
+  background: #f7f8fa;
+  padding: 2px;
+  box-sizing: border-box;
 }
 
 .create-button {

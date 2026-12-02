@@ -109,6 +109,8 @@ const createForm = reactive({
 })
 
 const productForm = reactive({
+  asin: '',
+  marketplace: 'US',
   product_title: '',
   brand_name: '',
   product_bullets_text: '',
@@ -279,6 +281,8 @@ const productDirty = computed(() => {
     .map((item) => item.trim())
     .filter(Boolean)
   return (
+    productForm.asin.trim() !== (detail.value.asin ?? '').trim() ||
+    productForm.marketplace !== (detail.value.marketplace ?? '') ||
     productForm.product_title.trim() !== (detail.value.product_title ?? '').trim() ||
     productForm.brand_name.trim() !== (detail.value.brand_name ?? '').trim() ||
     bullets.join('\n') !== (detail.value.product_bullets ?? []).join('\n') ||
@@ -406,6 +410,8 @@ function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
 }
 
 function populateProductForm(taskDetail: NonNullable<typeof detail.value>) {
+  productForm.asin = taskDetail.asin ?? ''
+  productForm.marketplace = taskDetail.marketplace ?? 'US'
   productForm.product_title = taskDetail.product_title ?? ''
   productForm.brand_name = taskDetail.brand_name ?? ''
   productForm.product_bullets_text = (taskDetail.product_bullets ?? []).join('\n')
@@ -426,12 +432,18 @@ async function resolveDetailResultUrls(taskDetail: NonNullable<typeof detail.val
 }
 
 async function initializeDetail() {
-  const [taskDetail, allTemplates] = await Promise.all([
+  const [taskDetail, allTemplates, marketplaces] = await Promise.all([
     fetchTaskDetail(taskId.value),
-    fetchAllTemplates()
+    fetchAllTemplates(),
+    fetchSupportedMarketplaces().catch(() => [] as string[])
   ])
   detail.value = taskDetail
   templates.value = allTemplates
+  const list = Array.isArray(marketplaces) ? [...marketplaces] : []
+  if (taskDetail.marketplace && !list.includes(taskDetail.marketplace)) {
+    list.push(taskDetail.marketplace)
+  }
+  supportedMarketplaces.value = list
   populateDetailFields(taskDetail)
   await resolveDetailResultUrls(taskDetail)
   scheduleTaskPoll()
@@ -611,6 +623,14 @@ function productPayload() {
       .split('\n')
       .map((item) => item.trim())
       .filter(Boolean)
+  }
+}
+
+function detailUpdatePayload() {
+  return {
+    ...productPayload(),
+    asin: productForm.asin.trim(),
+    marketplace: productForm.marketplace
   }
 }
 
@@ -864,7 +884,15 @@ async function saveAll() {
     ElMessage.warning('任务正在处理中，暂不能保存')
     return
   }
-  const product = productPayload()
+  if (!productForm.asin.trim()) {
+    ElMessage.warning('竞品ASIN不能为空')
+    return
+  }
+  if (!productForm.marketplace) {
+    ElMessage.warning('请选择竞品站点')
+    return
+  }
+  const product = detailUpdatePayload()
   if (product.product_images.length > MAX_REFERENCE_IMAGES) {
     ElMessage.warning(`竞品图片最多 ${MAX_REFERENCE_IMAGES} 张`)
     return
@@ -939,8 +967,16 @@ async function handleRetryRow(row: unknown) {
     return
   }
   try {
+    if (!productForm.asin.trim()) {
+      ElMessage.warning('竞品ASIN不能为空')
+      return
+    }
+    if (!productForm.marketplace) {
+      ElMessage.warning('请选择竞品站点')
+      return
+    }
     if (productEditable.value && productDirty.value) {
-      await updateTaskProductData(detail.value.id, productPayload())
+      await updateTaskProductData(detail.value.id, detailUpdatePayload())
     }
     await updateTaskSubtemplateModels(detail.value.id, modelsPayload())
     await updateTaskSubtemplateNotes(detail.value.id, notesPayload())
@@ -1202,10 +1238,17 @@ onBeforeUnmount(() => {
           <div v-else class="product-grid-two">
             <div class="product-col">
               <el-form-item label="竞品ASIN">
-                <el-input :model-value="detail?.asin" disabled />
+                <el-input v-model="productForm.asin" placeholder="例如 B0XXXXXXXX" clearable />
               </el-form-item>
               <el-form-item label="竞品站点">
-                <el-input :model-value="detail ? formatMarketplaceLabel(detail.marketplace) : ''" disabled />
+                <el-select v-model="productForm.marketplace" filterable style="width: 100%">
+                  <el-option
+                    v-for="item in marketplaceOptions"
+                    :key="item.value"
+                    :value="item.value"
+                    :label="item.label"
+                  />
+                </el-select>
               </el-form-item>
               <el-form-item label="竞品品牌名">
                 <el-input v-model="productForm.brand_name" placeholder="例如 Braun" clearable />
@@ -1575,34 +1618,52 @@ onBeforeUnmount(() => {
 
 .base-info-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: #e6e8eb;
+  border: 1px solid #e6e8eb;
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .base-info-cell {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  background: #fafafa;
+  background: #fff;
 }
 
 .bi-label {
-  flex-shrink: 0;
   font-size: 12px;
+  line-height: 1.4;
   color: #909399;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bi-value {
   min-width: 0;
   font-size: 13px;
+  line-height: 1.4;
   color: #303133;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 1200px) {
+  .base-info-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .base-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .product-grid-two {
