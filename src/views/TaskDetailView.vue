@@ -73,7 +73,7 @@ const uploading = ref(false)
 const productPanelOpen = ref(false)
 const showPrompt = ref(false)
 const activePromptText = ref('')
-const activePromptTitle = ref('组装后的 AI 指令')
+const activePromptTitle = ref('AI指令')
 const resizeHint = reactive({ visible: false, x: 0, y: 0, width: 0 })
 const fileInput = ref<HTMLInputElement>()
 let resizeHintTimer: ReturnType<typeof setTimeout> | null = null
@@ -619,7 +619,7 @@ function openRowPrompt(row: unknown, index: number): void {
   const stored = current.id ? detail.value.subtemplate_prompts?.[current.id] : undefined
   if (stored) {
     const child = current.id ? templates.value.find((item) => item.id === current.id) : null
-    activePromptTitle.value = `组装后的 AI 指令 - ${child?.name ?? current.name}`
+    activePromptTitle.value = `AI指令 - ${child?.name ?? current.name}`
     activePromptText.value = stored
     showPrompt.value = true
     return
@@ -658,7 +658,7 @@ function openRowPrompt(row: unknown, index: number): void {
     custom_note: note
   })
 
-  activePromptTitle.value = `组装后的 AI 指令 - ${child?.name ?? current.name}`
+  activePromptTitle.value = `AI指令 - ${child?.name ?? current.name}`
   activePromptText.value =
     `${promptBase}\n\n` +
     `（本次只生成第 ${index + 1}/${subtemplateRows.value.length} 张图，对应图序：` +
@@ -1058,7 +1058,7 @@ onBeforeUnmount(() => {
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="自定义要求" width="278">
+        <el-table-column label="自定义要求" width="215">
           <template #default="{ row }">
             <el-input
               v-if="row.id"
@@ -1089,8 +1089,8 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column
           v-if="!isCreate && isAdmin"
-          label="组装后的AI指令"
-          width="140"
+          label="AI指令"
+          width="87"
           align="center"
         >
           <template #default="{ row, $index }">
@@ -1099,13 +1099,13 @@ onBeforeUnmount(() => {
             </el-button>
           </template>
         </el-table-column>
-        <el-table-column label="当前状态" width="116" align="center">
+        <el-table-column label="当前状态" width="100" align="center">
           <template #default="{ row, $index }">
             <span v-if="isCreate">—</span>
             <StatusTag v-else :status="rowStatus(row, $index)" />
           </template>
         </el-table-column>
-        <el-table-column label="失败原因" width="220" show-overflow-tooltip>
+        <el-table-column label="失败原因" width="120" show-overflow-tooltip>
           <template #default="{ row, $index }">
             <span v-if="isCreate">—</span>
             <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
@@ -1113,7 +1113,7 @@ onBeforeUnmount(() => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="生成结果" width="220" align="center">
+        <el-table-column label="生成结果" width="205" align="center">
           <template #default="{ row, $index }">
             <template v-if="isCreate">—</template>
             <el-image
