@@ -36,6 +36,7 @@ export const TASK_STATUS_LIST: TaskStatusDef[] = [
   { value: 'queued', label: '排队中', type: 'primary' },
   { value: 'generating', label: '生成中', type: 'primary' },
   { value: 'succeeded', label: '已完成', type: 'success' },
+  { value: 'partial_failure', label: '部分失败', type: 'danger' },
   { value: 'failed', label: '失败', type: 'danger' }
 ]
 

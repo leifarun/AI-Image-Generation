@@ -30,7 +30,6 @@ import { formatDateTime } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import {
   TASK_GENERATION_TYPE_LIST,
-  getTaskFailureReason,
   getTaskGenerationTypeLabel
 } from '@/constants/task'
 import { assemblePrompt } from '@/utils/prompt'
@@ -48,10 +47,12 @@ import {
 
 interface DetailResult {
   id: string
-  image_path: string
+  image_path: string | null
   model: string | null
   reference_count: number
   subtemplate_id: string | null
+  status: string
+  error_message: string | null
 }
 
 interface SubtemplateRow {
@@ -394,12 +395,15 @@ function populateProductForm(taskDetail: NonNullable<typeof detail.value>) {
 }
 
 async function resolveDetailResultUrls(taskDetail: NonNullable<typeof detail.value>) {
+  const succeededResults = (taskDetail.results ?? []).filter(
+    (item) => item.status !== 'failed' && Boolean(item.image_path)
+  )
   const urls = await resolveTaskResultUrls(
-    (taskDetail.results ?? []).map((item) => item.image_path)
+    succeededResults.map((item) => item.image_path as string)
   )
   resultUrls.value = {}
-  ;(taskDetail.results ?? []).forEach((result, index) => {
-    resultUrls.value[result.id] = urls[index] ?? result.image_path
+  succeededResults.forEach((result, index) => {
+    resultUrls.value[result.id] = urls[index] ?? (result.image_path as string)
   })
 }
 
@@ -494,21 +498,26 @@ function rowActualCost(row: unknown, index: number): number {
 
 function rowStatus(row: unknown, index: number): string {
   const current = row as SubtemplateRow
-  if (resultFor(row, index)) return 'succeeded'
-  if (detail.value?.status === 'failed') return 'failed'
+  const result = resultFor(row, index)
+  if (result) return result.status === 'failed' ? 'failed' : 'succeeded'
   const redoId = detail.value?.redo_subtemplate_id ?? null
-  if (detail.value?.status === 'generating' || detail.value?.status === 'queued') {
-    if (redoId) {
-      if (current.id === redoId) return detail.value!.status
-      return 'failed'
-    }
-    if (detail.value?.status === 'generating') {
-      return firstMissingIndex() === index ? 'generating' : 'queued'
-    }
+  if (redoId) {
+    if (current.id === redoId) return detail.value?.status ?? 'queued'
+    return 'failed'
   }
-  if (detail.value?.status === 'succeeded') return 'succeeded'
+  if (detail.value?.status === 'generating') {
+    return firstMissingIndex() === index ? 'generating' : 'queued'
+  }
+  if (detail.value?.status === 'queued' || detail.value?.status === 'pending_fetch') return 'queued'
   if (detail.value?.status === 'fetching') return 'fetching'
-  return 'queued'
+  if (detail.value?.status === 'failed') return 'failed'
+  return 'waiting'
+}
+
+function rowError(row: unknown, index: number): string {
+  const result = resultFor(row, index)
+  if (result?.status === 'failed') return result.error_message ?? '生成失败'
+  return '—'
 }
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -940,15 +949,6 @@ onBeforeUnmount(() => {
           {{ formatMoney(Number(detail.actual_cost ?? 0)) }}
         </el-descriptions-item>
         <el-descriptions-item label="竞品卖点补充" :span="3">{{ detail.selling_points || '—' }}</el-descriptions-item>
-        <el-descriptions-item
-          v-if="detail.error_message || detail.status === 'failed'"
-          label="失败原因"
-          :span="3"
-        >
-          <span class="error-text">
-            {{ getTaskFailureReason(detail.status, detail.error_message) }}
-          </span>
-        </el-descriptions-item>
       </el-descriptions>
     </el-card>
 
@@ -1124,11 +1124,19 @@ onBeforeUnmount(() => {
             <StatusTag v-else :status="rowStatus(row, $index)" />
           </template>
         </el-table-column>
+        <el-table-column label="失败原因" width="220" show-overflow-tooltip>
+          <template #default="{ row, $index }">
+            <span v-if="isCreate">—</span>
+            <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
+              {{ rowError(row, $index) }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="生成结果" width="220" align="center">
           <template #default="{ row, $index }">
             <template v-if="isCreate">—</template>
             <el-image
-              v-else-if="resultFor(row, $index)"
+              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               :src="resultUrls[resultFor(row, $index)!.id]"
               :preview-src-list="previewUrls"
               :initial-index="detail?.results.findIndex((item) => item.id === resultFor(row, $index)!.id) ?? 0"
@@ -1160,7 +1168,7 @@ onBeforeUnmount(() => {
           <template #default="{ row, $index }">
             <template v-if="isCreate">—</template>
             <el-button
-              v-else-if="resultFor(row, $index)"
+              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               link
               type="primary"
               size="small"

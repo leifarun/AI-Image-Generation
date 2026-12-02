@@ -40,6 +40,16 @@ export interface TaskRow {
   creator_name?: string
 }
 
+export interface TaskResultRow {
+  id: string
+  image_path: string | null
+  model: string | null
+  reference_count: number
+  subtemplate_id: string | null
+  status: string
+  error_message: string | null
+}
+
 export interface TaskListQuery {
   page: number
   pageSize: number
@@ -178,13 +188,7 @@ export interface TaskCostEvent {
 
 export async function fetchTaskDetail(id: string): Promise<
   TaskRow & {
-    results: Array<{
-      id: string
-      image_path: string
-      model: string | null
-      reference_count: number
-      subtemplate_id: string | null
-    }>
+    results: TaskResultRow[]
     cost_events: TaskCostEvent[]
   }
 > {
@@ -199,7 +203,7 @@ export async function fetchTaskDetail(id: string): Promise<
 
   const { data: results, error: resError } = await supabase
     .from('task_results')
-    .select('id, image_path, model, reference_count, subtemplate_id')
+    .select('id, image_path, model, reference_count, subtemplate_id, status, error_message')
     .eq('task_id', id)
     .order('created_at', { ascending: true })
   if (resError) throw new Error(resError.message)
@@ -213,13 +217,7 @@ export async function fetchTaskDetail(id: string): Promise<
 
   return {
     ...(data as unknown as TaskRow),
-    results: (results ?? []) as Array<{
-      id: string
-      image_path: string
-      model: string | null
-      reference_count: number
-      subtemplate_id: string | null
-    }>,
+    results: (results ?? []) as TaskResultRow[],
     cost_events: (costEvents ?? []) as TaskCostEvent[]
   }
 }
