@@ -236,17 +236,23 @@ const previewUrls = computed(() => Object.values(resultUrls.value).filter(Boolea
 const isOwner = computed(
   () => Boolean(detail.value && userStore.user && detail.value.created_by === userStore.user.id)
 )
+const hasPendingSubtemplate = computed(() => {
+  if (isCreate.value) return false
+  if (!detail.value) return true
+  return subtemplateRows.value.some((row, index) => {
+    const status = rowStatus(row, index)
+    return ['pending_fetch', 'queued', 'generating', 'fetching', 'waiting'].includes(status)
+  })
+})
 const productEditable = computed(() => {
   if (isCreate.value) return true
   if (!detail.value) return false
-  const allowed = ['pending_fetch', 'queued', 'failed', 'succeeded']
-  return (isAdmin.value || isOwner.value) && allowed.includes(detail.value.status)
+  return (isAdmin.value || isOwner.value) && !hasPendingSubtemplate.value
 })
 const canSaveTask = computed(() => {
   if (isCreate.value) return true
   if (!detail.value) return false
-  const processing = ['fetching', 'generating'].includes(detail.value.status)
-  return (isAdmin.value || isOwner.value) && !processing
+  return (isAdmin.value || isOwner.value) && !hasPendingSubtemplate.value
 })
 
 const productDirty = computed(() => {
@@ -429,14 +435,10 @@ async function initialize() {
   }
 }
 
-function taskIsProcessing(status: string | null | undefined): boolean {
-  return ['pending_fetch', 'fetching', 'queued', 'generating'].includes(status ?? '')
-}
-
 function scheduleTaskPoll() {
   if (taskPollTimer) clearTimeout(taskPollTimer)
   taskPollTimer = null
-  if (isCreate.value || !taskIsProcessing(detail.value?.status)) return
+  if (isCreate.value || !hasPendingSubtemplate.value) return
   taskPollTimer = setTimeout(() => {
     void refreshDetailSilently()
   }, 6000)
@@ -711,7 +713,7 @@ async function submitCreate() {
 
 async function saveAll() {
   if (!detail.value) return
-  if (['fetching', 'generating'].includes(detail.value.status)) {
+  if (hasPendingSubtemplate.value) {
     ElMessage.warning('任务正在处理中，暂不能保存')
     return
   }
