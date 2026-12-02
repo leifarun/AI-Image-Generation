@@ -472,6 +472,7 @@ function resultFor(row: unknown, index: number): DetailResult | undefined {
     if (exact) return exact
     const legacy = results[index]
     if (legacy && !legacy.subtemplate_id) return legacy
+    return undefined
   }
   return results[index]
 }
