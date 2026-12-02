@@ -990,12 +990,12 @@ onBeforeUnmount(() => {
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="ASIN（亚马逊商品编号）" required>
+            <el-form-item label="竞品ASIN" required>
               <el-input v-model="createForm.asin" placeholder="例如 B0XXXXXXXX" clearable />
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="国家站点" required>
+            <el-form-item label="竞品站点" required>
               <el-select v-model="createForm.marketplace" filterable default-first-option style="width: 100%">
                 <el-option
                   v-for="item in marketplaceOptions"
@@ -1007,7 +1007,7 @@ onBeforeUnmount(() => {
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="AI 指令模板（SOP）" required>
+            <el-form-item label="指令模板" required>
               <el-select
                 v-model="createForm.template_id"
                 style="width: 100%"
@@ -1023,7 +1023,7 @@ onBeforeUnmount(() => {
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="模型" required>
+            <el-form-item label="Ai模型" required>
               <el-select
                 v-model="createForm.model"
                 filterable
