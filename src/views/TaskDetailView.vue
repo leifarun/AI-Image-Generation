@@ -1291,6 +1291,8 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 30;
+  margin-top: -6px;
+  margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 12px;
