@@ -17,3 +17,49 @@ export function formatDateTime(utcValue: string | null | undefined, pattern = 'Y
 export function formatDate(utcValue: string | null | undefined): string {
   return formatDateTime(utcValue, 'YYYY-MM-DD')
 }
+
+/** 把毫秒时长格式化为可读字符串（不足 1 分钟显示秒，超过 1 天显示天） */
+export function formatDurationMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—'
+  const totalSeconds = Math.round(ms / 1000)
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (days > 0) return `${days}天${hours}小时${minutes}分`
+  if (hours > 0) return `${hours}小时${minutes}分${seconds}秒`
+  if (minutes > 0) return `${minutes}分${seconds}秒`
+  return `${seconds}秒`
+}
+
+/** 两个 UTC 时间戳的毫秒差；任一缺失返回 null */
+export function diffMs(
+  start: string | null | undefined,
+  end: string | null | undefined
+): number | null {
+  if (!start || !end) return null
+  const startTime = Date.parse(start)
+  const endTime = Date.parse(end)
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) return null
+  return endTime - startTime
+}
+
+/** 等待时间 = 结束时间 - 递交时间（从递交到完成的整体等待时长） */
+export function waitDurationMs(
+  createdAt: string | null | undefined,
+  completedAt: string | null | undefined
+): number | null {
+  return diffMs(createdAt, completedAt)
+}
+
+/** 平均生成时间 = (结束时间 - 生成时间) / 图片数量 */
+export function avgGenerationMs(
+  startedAt: string | null | undefined,
+  completedAt: string | null | undefined,
+  imageCount: number | null | undefined
+): number | null {
+  const total = diffMs(startedAt, completedAt)
+  if (total == null) return null
+  const count = Math.max(1, Number(imageCount) || 1)
+  return total / count
+}

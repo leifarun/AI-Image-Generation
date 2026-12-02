@@ -6,6 +6,7 @@ import { ArrowDown, ArrowRight, Download, Upload } from '@element-plus/icons-vue
 import JSZip from 'jszip'
 import {
   createTask,
+  deleteTask,
   fetchTaskDetail,
   retryTaskImage,
   updateTaskProductData,
@@ -13,7 +14,8 @@ import {
   updateTaskSubtemplateNotes,
   updateTaskSubtemplateReferenceImages,
   uploadReferenceImage,
-  resolveTaskResultUrls
+  resolveTaskResultUrls,
+  checkMskuExists
 } from '@/api/tasks'
 import {
   fetchActiveTemplates,
@@ -27,7 +29,12 @@ import {
   fetchSupportedMarketplaces
 } from '@/api/settings'
 import { useUserStore } from '@/stores/user'
-import { formatDateTime } from '@/utils/datetime'
+import {
+  formatDateTime,
+  formatDurationMs,
+  waitDurationMs,
+  avgGenerationMs
+} from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { assemblePrompt } from '@/utils/prompt'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
@@ -93,6 +100,7 @@ const outputHeight = ref(1600)
 const supportedMarketplaces = ref<string[]>([])
 
 const createForm = reactive({
+  msku: '',
   asin: '',
   marketplace: 'US',
   selling_points: '',
@@ -729,7 +737,53 @@ function openRowPrompt(row: unknown, index: number): void {
   showPrompt.value = true
 }
 
+function waitText(row: {
+  created_at: string
+  completed_at: string | null
+}): string {
+  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at))
+}
+
+function avgText(row: {
+  started_at: string | null
+  completed_at: string | null
+  image_count: number
+}): string {
+  return formatDurationMs(avgGenerationMs(row.started_at, row.completed_at, row.image_count))
+}
+
+async function handleDeleteTask() {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除该任务（MSKU: ${detail.value.msku || detail.value.asin}）吗？删除后结果图片也将一并删除。`,
+      '确认删除任务？',
+      {
+        type: 'warning',
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
+        showClose: false
+      }
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteTask(detail.value.id)
+    ElMessage.success('已删除')
+    await router.replace('/tasks')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '删除失败')
+  }
+}
+
 async function submitCreate() {
+  if (!createForm.msku.trim()) {
+    ElMessage.warning('请输入 MSKU')
+    return
+  }
   if (!createForm.asin.trim()) {
     ElMessage.warning('请输入 ASIN')
     return
@@ -752,9 +806,27 @@ async function submitCreate() {
     return
   }
 
+  try {
+    const mskuExists = await checkMskuExists(createForm.msku)
+    if (mskuExists) {
+      ElMessageBox.alert('此MSKU已存在递交记录，请检查后重做', 'MSKU 重复', {
+        confirmButtonText: '知道了',
+        type: 'warning',
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
+        showClose: false
+      })
+      return
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : 'MSKU 校验失败')
+    return
+  }
+
   submitting.value = true
   try {
     const id = await createTask({
+      msku: createForm.msku,
       asin: createForm.asin,
       marketplace: createForm.marketplace,
       selling_points: createForm.selling_points,
@@ -769,7 +841,18 @@ async function submitCreate() {
     ElMessage.success('任务已提交')
     await router.replace(`/tasks/${id}`)
   } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : '提交失败')
+    const message = e instanceof Error ? e.message : '提交失败'
+    if (message.includes('23505') || message.includes('idx_tasks_msku_unique')) {
+      ElMessageBox.alert('此MSKU已存在递交记录，请检查后重做', 'MSKU 重复', {
+        confirmButtonText: '知道了',
+        type: 'warning',
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
+        showClose: false
+      })
+    } else {
+      ElMessage.error(message)
+    }
   } finally {
     submitting.value = false
   }
@@ -902,6 +985,11 @@ onBeforeUnmount(() => {
       <el-form label-position="top">
         <el-row :gutter="16">
           <el-col :xs="24" :sm="12" :md="8">
+            <el-form-item label="MSKU" required>
+              <el-input v-model="createForm.msku" placeholder="例如 ABC-001" clearable />
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="12" :md="8">
             <el-form-item label="ASIN（亚马逊商品编号）" required>
               <el-input v-model="createForm.asin" placeholder="例如 B0XXXXXXXX" clearable />
             </el-form-item>
@@ -979,24 +1067,75 @@ onBeforeUnmount(() => {
     </el-card>
 
     <el-card v-else-if="detail" shadow="never" class="section-card">
-      <el-descriptions :column="3" border size="small">
-        <el-descriptions-item label="ASIN">{{ detail.asin }}</el-descriptions-item>
-        <el-descriptions-item label="站点">{{ detail.marketplace }}</el-descriptions-item>
-        <el-descriptions-item label="模型">{{ formatDoubaoModelLabel(detail.model) }}</el-descriptions-item>
-        <el-descriptions-item label="使用模板">{{ detail.template_name || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="提交人">{{ detail.creator_name || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="提交时间">{{ formatDateTime(detail.created_at) }}</el-descriptions-item>
-        <el-descriptions-item label="当前状态">
-          <StatusTag :status="detail.status" />
-        </el-descriptions-item>
-        <el-descriptions-item label="进度">
-          {{ detail.succeeded_count }} / {{ subtemplateRows.length || detail.image_count }}
-        </el-descriptions-item>
-        <el-descriptions-item label="实际成本">
-          {{ formatMoney(Number(detail.actual_cost ?? 0)) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="竞品卖点补充" :span="3">{{ detail.selling_points || '—' }}</el-descriptions-item>
-      </el-descriptions>
+      <template #header><span class="section-title">基础内容</span></template>
+      <div class="base-info-grid">
+        <div class="base-info-cell">
+          <span class="bi-label">MSKU</span>
+          <span class="bi-value">{{ detail.msku || '—' }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">递交人</span>
+          <span class="bi-value">{{ detail.submitter_name || detail.creator_name || '—' }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">当前状态</span>
+          <span class="bi-value"><StatusTag :status="detail.status" /></span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">进度</span>
+          <span class="bi-value">{{ detail.succeeded_count }} / {{ subtemplateRows.length || detail.image_count }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">竞品ASIN</span>
+          <span class="bi-value">{{ detail.asin }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">竞品站点</span>
+          <span class="bi-value">{{ formatMarketplaceLabel(detail.marketplace) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">Ai模型</span>
+          <span class="bi-value">{{ formatDoubaoModelLabel(detail.model) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">指令模板</span>
+          <span class="bi-value">{{ detail.template_name || '—' }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">实际成本</span>
+          <span class="bi-value">{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">图片数量</span>
+          <span class="bi-value">{{ detail.image_count || subtemplateRows.length }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">递交时间</span>
+          <span class="bi-value">{{ formatDateTime(detail.created_at) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">生成时间</span>
+          <span class="bi-value">{{ formatDateTime(detail.started_at) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">结束时间</span>
+          <span class="bi-value">{{ formatDateTime(detail.completed_at) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">等待时间</span>
+          <span class="bi-value">{{ waitText(detail) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">平均生成时间</span>
+          <span class="bi-value">{{ avgText(detail) }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">操作</span>
+          <span class="bi-value">
+            <el-button link type="danger" size="small" @click="handleDeleteTask">删除</el-button>
+          </span>
+        </div>
+      </div>
     </el-card>
 
     <el-card v-if="isCreate || detail" shadow="never" class="section-card">
@@ -1020,7 +1159,7 @@ onBeforeUnmount(() => {
           }}
         </div>
         <el-form label-position="top" :disabled="!productEditable">
-          <el-row :gutter="16">
+          <el-row v-if="isCreate" :gutter="16">
             <el-col :xs="24" :md="8">
               <el-form-item label="竞品品牌名">
                 <el-input v-model="productForm.brand_name" placeholder="例如 Braun" clearable />
@@ -1049,7 +1188,6 @@ onBeforeUnmount(() => {
                     已填写 {{ manualImageCount }} / {{ MAX_REFERENCE_IMAGES }} 张
                   </span>
                   <el-button
-                    v-if="productEditable"
                     size="small"
                     :icon="Upload"
                     :loading="uploading"
@@ -1061,6 +1199,49 @@ onBeforeUnmount(() => {
               </el-form-item>
             </el-col>
           </el-row>
+          <div v-else class="product-grid-two">
+            <div class="product-col">
+              <el-form-item label="竞品ASIN">
+                <el-input :model-value="detail?.asin" disabled />
+              </el-form-item>
+              <el-form-item label="竞品站点">
+                <el-input :model-value="detail ? formatMarketplaceLabel(detail.marketplace) : ''" disabled />
+              </el-form-item>
+              <el-form-item label="竞品品牌名">
+                <el-input v-model="productForm.brand_name" placeholder="例如 Braun" clearable />
+              </el-form-item>
+              <el-form-item label="竞品标题">
+                <el-input v-model="productForm.product_title" type="textarea" :rows="3" placeholder="填写竞品标题" />
+              </el-form-item>
+            </div>
+            <div class="product-col">
+              <el-form-item :label="`竞品图片 URL（最多 ${MAX_REFERENCE_IMAGES} 张，每行一个）`">
+                <el-input
+                  v-model="productForm.product_images_text"
+                  type="textarea"
+                  :rows="6"
+                  :placeholder="`每行一个图片 URL，最多 ${MAX_REFERENCE_IMAGES} 张`"
+                />
+                <div class="image-action-row">
+                  <span class="limit-hint" :class="{ danger: manualImageCount > MAX_REFERENCE_IMAGES }">
+                    已填写 {{ manualImageCount }} / {{ MAX_REFERENCE_IMAGES }} 张
+                  </span>
+                  <el-button
+                    v-if="productEditable"
+                    size="small"
+                    :icon="Upload"
+                    :loading="uploading"
+                    @click="fileInput?.click()"
+                  >
+                    上传本地图片
+                  </el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="竞品五点描述（每行一条）">
+                <el-input v-model="productForm.product_bullets_text" type="textarea" :rows="6" placeholder="每行一条五点描述" />
+              </el-form-item>
+            </div>
+          </div>
         </el-form>
         <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="handleFiles" />
         <input ref="referenceFileInput" type="file" accept="image/*" hidden @change="handleReferenceFile" />
@@ -1070,7 +1251,7 @@ onBeforeUnmount(() => {
     <el-card v-if="isCreate || detail" shadow="never" class="section-card">
       <template #header>
         <div class="section-head">
-          <span>子模板生成清单</span>
+          <span>图片清单明细</span>
           <div class="head-actions">
             <span class="section-count">
               {{ isCreate
@@ -1094,34 +1275,23 @@ onBeforeUnmount(() => {
 
       <div class="subtemplate-table-wrap" @mousedown="handleColumnResizeStart">
       <el-table :data="subtemplateRows" border class="subtemplate-table">
-        <el-table-column type="index" label="#" width="68" align="center" />
-        <el-table-column label="图片名称" width="182">
+        <el-table-column type="index" label="#" width="52" align="center" />
+        <el-table-column label="图片名称" width="150">
           <template #default="{ row }">{{ row.name }}</template>
         </el-table-column>
-        <el-table-column label="模型" width="267">
-          <template #default="{ row }">
-            <el-select
-              v-if="row.id"
-              v-model="rowModels[row.id]"
-              filterable
-              class="row-model-select"
-            >
-              <el-option
-                v-for="item in modelOptions"
-                :key="item.value"
-                :value="item.value"
-                :label="item.label"
-              />
-            </el-select>
-            <span v-else>{{ formatDoubaoModelLabel(createForm.model || detail?.model) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="实际成本" width="110" align="center">
+        <el-table-column label="生成结果" width="205" align="center">
           <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
-            <span v-else-if="rowActualCost(row, $index) > 0">
-              {{ formatMoney(rowActualCost(row, $index)) }}
-            </span>
+            <template v-if="isCreate">—</template>
+            <el-image
+              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
+              :src="resultUrls[resultFor(row, $index)!.id]"
+              :preview-src-list="previewUrls"
+              :initial-index="detail?.results.findIndex((item) => item.id === resultFor(row, $index)!.id) ?? 0"
+              :z-index="4000"
+              preview-teleported
+              fit="cover"
+              class="result-thumb"
+            />
             <span v-else>—</span>
           </template>
         </el-table-column>
@@ -1139,7 +1309,7 @@ onBeforeUnmount(() => {
             <span v-else class="field-hint">独立模板暂不支持单图要求</span>
           </template>
         </el-table-column>
-        <el-table-column label="纠正参考图" width="205" align="center">
+        <el-table-column label="纠正参考图" width="180" align="center">
           <template #default="{ row }">
             <div class="reference-cell">
               <el-image
@@ -1172,6 +1342,82 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </el-table-column>
+        <el-table-column label="MSKU" width="120">
+          <template #default>
+            <span>{{ isCreate ? createForm.msku || '—' : detail?.msku || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="递交人" width="90">
+          <template #default>
+            <span>{{ isCreate ? userStore.name : (detail?.submitter_name || detail?.creator_name || '—') }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="当前状态" width="100" align="center">
+          <template #default="{ row, $index }">
+            <span v-if="isCreate">—</span>
+            <StatusTag v-else :status="rowStatus(row, $index)" />
+          </template>
+        </el-table-column>
+        <el-table-column label="失败原因" width="120" show-overflow-tooltip>
+          <template #default="{ row, $index }">
+            <span v-if="isCreate">—</span>
+            <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
+              {{ rowError(row, $index) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="图片数量" width="84" align="center">
+          <template #default>
+            <span>{{ isCreate ? imageCount : (detail?.image_count || subtemplateRows.length) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="实际成本" width="100" align="center">
+          <template #default="{ row, $index }">
+            <span v-if="isCreate">—</span>
+            <span v-else-if="rowActualCost(row, $index) > 0">
+              {{ formatMoney(rowActualCost(row, $index)) }}
+            </span>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="递交时间" width="140" align="center">
+          <template #default>
+            <span>{{ isCreate ? '—' : formatDateTime(detail?.created_at) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="生成时间" width="140" align="center">
+          <template #default>
+            <span>{{ isCreate ? '—' : formatDateTime(detail?.started_at) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="结束时间" width="140" align="center">
+          <template #default>
+            <span>{{ isCreate ? '—' : formatDateTime(detail?.completed_at) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="等待时间" width="100" align="center">
+          <template #default>
+            <span>{{ isCreate || !detail ? '—' : waitText(detail) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="模型" width="220">
+          <template #default="{ row }">
+            <el-select
+              v-if="row.id"
+              v-model="rowModels[row.id]"
+              filterable
+              class="row-model-select"
+            >
+              <el-option
+                v-for="item in modelOptions"
+                :key="item.value"
+                :value="item.value"
+                :label="item.label"
+              />
+            </el-select>
+            <span v-else>{{ formatDoubaoModelLabel(createForm.model || detail?.model) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column v-if="isCreate" label="开关" width="88" align="center">
           <template #header>
             <el-checkbox
@@ -1197,36 +1443,6 @@ onBeforeUnmount(() => {
             <el-button link type="primary" size="small" @click="openRowPrompt(row, $index)">
               查看
             </el-button>
-          </template>
-        </el-table-column>
-        <el-table-column label="当前状态" width="100" align="center">
-          <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
-            <StatusTag v-else :status="rowStatus(row, $index)" />
-          </template>
-        </el-table-column>
-        <el-table-column label="失败原因" width="120" show-overflow-tooltip>
-          <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
-            <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
-              {{ rowError(row, $index) }}
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column label="生成结果" width="205" align="center">
-          <template #default="{ row, $index }">
-            <template v-if="isCreate">—</template>
-            <el-image
-              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
-              :src="resultUrls[resultFor(row, $index)!.id]"
-              :preview-src-list="previewUrls"
-              :initial-index="detail?.results.findIndex((item) => item.id === resultFor(row, $index)!.id) ?? 0"
-              :z-index="4000"
-              preview-teleported
-              fit="cover"
-              class="result-thumb"
-            />
-            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="60" align="center">
@@ -1355,6 +1571,48 @@ onBeforeUnmount(() => {
 
 .section-tip {
   margin: 0 0 12px;
+}
+
+.base-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.base-info-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  background: #fafafa;
+}
+
+.bi-label {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #909399;
+}
+
+.bi-value {
+  min-width: 0;
+  font-size: 13px;
+  color: #303133;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.product-grid-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.product-col {
+  min-width: 0;
 }
 
 .cost-line {

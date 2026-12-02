@@ -5,6 +5,7 @@ import { MAX_REFERENCE_IMAGES } from '@/constants/pricing'
 export interface TaskRow {
   id: string
   asin: string
+  msku: string | null
   marketplace: string
   selling_points: string
   template_id: string | null
@@ -30,9 +31,12 @@ export interface TaskRow {
   created_by: string
   created_at: string
   updated_at: string
+  started_at: string | null
   completed_at: string | null
+  first_result_image: string | null
   /** 关联查询得到的模板名与提交人姓名 */
   template_name?: string
+  submitter_name?: string
   creator_name?: string
 }
 
@@ -82,7 +86,7 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
   if (query.statuses?.length) builder = builder.in('status', query.statuses)
   if (query.marketplace) builder = builder.eq('marketplace', query.marketplace)
   if (query.brand) builder = builder.ilike('brand_name', `%${query.brand.trim()}%`)
-  if (query.creator) builder = builder.ilike('creator_name', `%${query.creator.trim()}%`)
+  if (query.creator) builder = builder.ilike('submitter_name', `%${query.creator.trim()}%`)
   if (query.from) builder = builder.gte('created_at', query.from)
   if (query.to) builder = builder.lte('created_at', query.to)
 
@@ -98,6 +102,7 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
 
 export interface CreateTaskInput {
   asin: string
+  msku: string
   marketplace: string
   selling_points: string
   template_id: string | null
@@ -144,6 +149,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
     .from('tasks')
     .insert({
       asin: input.asin.trim(),
+      msku: input.msku.trim(),
       marketplace: input.marketplace,
       selling_points: input.selling_points.trim(),
       template_id: input.template_id,
@@ -170,6 +176,20 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
   })
 
   return data.id
+}
+
+/** 新建前校验：当前生成记录中是否已存在相同 MSKU */
+export async function checkMskuExists(msku: string): Promise<boolean> {
+  const value = msku.trim()
+  if (!value) return false
+  const supabase = requireSupabase()
+  const { data, error } = await supabase
+    .from('task_view')
+    .select('id')
+    .eq('msku', value)
+    .limit(1)
+  if (error) throw new Error(error.message)
+  return Boolean(data && data.length > 0)
 }
 
 /** 任务详情（查视图拿模板名/提交人，另查结果图片列表） */

@@ -288,6 +288,14 @@ async function handleTask(taskId: string): Promise<void> {
 
   const t = task as unknown as TaskRow
   console.log(`[task ${taskId}] 任务读取成功，当前资料：标题=${t.product_title ? '有' : '无'}`)
+  // 记录“生成时间”（任务首次轮到处理的时间）；重做后由 retry 函数清空，本次只写一次。
+  const { error: startError } = await supabase.from('tasks')
+    .update({ started_at: new Date().toISOString() })
+    .eq('id', taskId)
+    .is('started_at', null)
+  if (startError) {
+    console.error(`[task ${taskId}] 记录生成时间失败:`, startError)
+  }
   const runtimeSettings = await resolveRuntimeSettings()
   const taskModel = t.model?.trim() ?? ''
   const doubaoModel = taskModel || runtimeSettings.model

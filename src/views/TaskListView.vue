@@ -9,6 +9,7 @@ import dayjs from 'dayjs'
 import {
   fetchTasks,
   deleteTask,
+  resolveTaskResultUrls,
   type TaskRow
 } from '@/api/tasks'
 import {
@@ -18,7 +19,12 @@ import {
 } from '@/constants/task'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
 import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
-import { formatDateTime } from '@/utils/datetime'
+import {
+  formatDateTime,
+  formatDurationMs,
+  waitDurationMs,
+  avgGenerationMs
+} from '@/utils/datetime'
 import { useUserStore } from '@/stores/user'
 
 defineOptions({ name: 'TaskListView' })
@@ -51,6 +57,7 @@ const parsedAsins = computed(() =>
 )
 
 const tableData = ref<TaskRow[]>([])
+const thumbnails = ref<Record<string, string>>({})
 const loading = ref(false)
 const selectedRows = ref<TaskRow[]>([])
 const total = ref(0)
@@ -75,12 +82,36 @@ async function loadData() {
     })
     tableData.value = result.rows
     total.value = result.total
+    void loadThumbnails(result.rows)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载任务失败')
   } finally {
     loading.value = false
     lastLoadedAt = Date.now()
   }
+}
+
+async function loadThumbnails(rows: TaskRow[]) {
+  const next: Record<string, string> = {}
+  const ids: string[] = []
+  const paths: string[] = []
+  for (const row of rows) {
+    if (row.first_result_image) {
+      ids.push(row.id)
+      paths.push(row.first_result_image)
+    }
+  }
+  if (paths.length) {
+    try {
+      const urls = await resolveTaskResultUrls(paths)
+      ids.forEach((id, index) => {
+        next[id] = urls[index] ?? ''
+      })
+    } catch {
+      // 缩略图签名地址获取失败时忽略，列表仍正常展示
+    }
+  }
+  thumbnails.value = { ...thumbnails.value, ...next }
 }
 
 function taskQuery(pageNumber: number, pageSize: number) {
@@ -153,24 +184,36 @@ function modelText(row: TaskRow): string {
   return formatDoubaoModelLabel(row.model || row.result_models?.[0])
 }
 
+function waitText(row: TaskRow): string {
+  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at))
+}
+
+function avgText(row: TaskRow): string {
+  return formatDurationMs(avgGenerationMs(row.started_at, row.completed_at, row.image_count))
+}
+
 async function exportCsv() {
   try {
     const rows = selectedRows.value.length
       ? [...selectedRows.value]
       : await fetchAllFilteredTasks()
-    const header = ['ASIN', '站点', '竞品品牌', '竞品标题', '模板', '模型', '提交人', '状态', '进度', '实际成本', '提交时间']
+    const header = ['MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', 'Ai模型', '指令模板', '实际成本', '图片数量', '递交时间', '生成时间', '结束时间', '等待时间', '平均生成时间']
     const body = rows.map((r) => [
-      r.asin,
-      r.marketplace,
-      r.brand_name ?? '',
-      r.product_title ?? '',
-      r.template_name ?? '',
-      modelText(r),
-      r.creator_name ?? '',
+      r.msku ?? '',
+      r.submitter_name ?? r.creator_name ?? '',
       getStatusLabel(r.status),
       progressText(r),
+      r.asin,
+      r.marketplace,
+      modelText(r),
+      r.template_name ?? '',
       Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
-      formatDateTime(r.created_at)
+      r.image_count ?? 0,
+      formatDateTime(r.created_at),
+      formatDateTime(r.started_at),
+      formatDateTime(r.completed_at),
+      waitText(r),
+      avgText(r)
     ])
     const csv = [header, ...body]
       .map((cells) => cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
@@ -250,21 +293,27 @@ const gridOptions = reactive<VxeGridProps>({
   columns: [
     { type: 'checkbox', width: 44, fixed: 'left' },
     { type: 'seq', width: 44, fixed: 'left', title: '#' },
-    { field: 'created_at', title: '提交时间', width: 136, fixed: 'left', formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { field: 'creator_name', title: '提交人', width: 82, fixed: 'left' },
-    { field: 'asin', title: 'ASIN', width: 112, fixed: 'left' },
-    { field: 'marketplace', title: '站点', width: 62 },
-    { field: 'selling_points', title: '竞品卖点补充', width: 188, showOverflow: true },
-    { field: 'template_name', title: '模板', width: 140, showOverflow: true },
-    { field: 'model', title: '模型', width: 180, formatter: ({ row }) => modelText(row) },
-    { title: '实际成本', width: 86, visible: isAdmin.value, slots: { default: 'cost' } },
+    { title: '图片', width: 64, fixed: 'left', slots: { default: 'image' } },
+    { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
+    { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
     {
       field: 'status',
       title: '当前状态',
-      width: 86,
+      width: 96,
       slots: { default: 'status' }
     },
-    { title: '进度', width: 72, slots: { default: 'progress' } },
+    { title: '进度', width: 78, slots: { default: 'progress' } },
+    { field: 'asin', title: '竞品ASIN', width: 118 },
+    { field: 'marketplace', title: '竞品站点', width: 96 },
+    { field: 'model', title: 'Ai模型', width: 150, formatter: ({ row }) => modelText(row) },
+    { field: 'template_name', title: '指令模板', width: 140, showOverflow: true },
+    { title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
+    { field: 'image_count', title: '图片数量', width: 84 },
+    { field: 'created_at', title: '递交时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { field: 'started_at', title: '生成时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { field: 'completed_at', title: '结束时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { title: '等待时间', width: 100, slots: { default: 'wait' } },
+    { title: '平均生成时间', width: 110, slots: { default: 'avg' } },
     { title: '生成结果', width: 77, fixed: 'right', slots: { default: 'results' } },
     {
       title: '操作',
@@ -356,7 +405,7 @@ watch(gridHeight, (height) => {
         <el-input
           v-model="filters.creator"
           class="creator-filter"
-          placeholder="提交人"
+          placeholder="递交人"
           clearable
           @keyup.enter="handleSearch"
         />
@@ -388,6 +437,18 @@ watch(gridHeight, (height) => {
         @checkbox-change="handleSelectionChange"
         @checkbox-all="handleSelectionChange"
       >
+        <template #image="{ row }">
+          <div class="thumb-cell">
+            <el-image
+              v-if="thumbnails[row.id]"
+              :src="thumbnails[row.id]"
+              fit="cover"
+              lazy
+              class="row-thumb"
+            />
+            <span v-else class="no-image">无图</span>
+          </div>
+        </template>
         <template #status="{ row }">
           <StatusTag :status="row.status" />
         </template>
@@ -398,6 +459,12 @@ watch(gridHeight, (height) => {
         </template>
         <template #cost="{ row }">
           {{ formatMoney(Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts))) }}
+        </template>
+        <template #wait="{ row }">
+          {{ waitText(row) }}
+        </template>
+        <template #avg="{ row }">
+          {{ avgText(row) }}
         </template>
         <template #results="{ row }">
           <el-button link type="primary" size="small" @click="openResults(row)">查看</el-button>
@@ -529,6 +596,25 @@ watch(gridHeight, (height) => {
 
 .progress-done {
   color: #67c23a;
+}
+
+.thumb-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.row-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  border: 1px solid #ebeef5;
+}
+
+.no-image {
+  font-size: 12px;
+  color: #c0c4cc;
 }
 
 .create-button {
