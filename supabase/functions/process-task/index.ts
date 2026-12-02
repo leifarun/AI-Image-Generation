@@ -481,7 +481,7 @@ async function handleTask(taskId: string): Promise<void> {
   }
 
   if (index < 0 || (subtemplates.length && !child)) {
-    await finishTask(taskId, subtemplates, imageCount)
+    await finishTask(taskId, subtemplates, imageCount, redoSubtemplateId)
     return
   }
 
@@ -597,7 +597,7 @@ async function handleTask(taskId: string): Promise<void> {
     }
   }
 
-  await finishTask(taskId, subtemplates, imageCount)
+  await finishTask(taskId, subtemplates, imageCount, redoSubtemplateId)
 }
 
 // 根据逐图结果结算任务状态：只要还有待生成的图就回排队，全部结算后区分
@@ -605,7 +605,8 @@ async function handleTask(taskId: string): Promise<void> {
 async function finishTask(
   taskId: string,
   subtemplates: Array<{ id: string; name: string; content: string }>,
-  imageCount: number
+  imageCount: number,
+  redoSubtemplateId: string | null
 ): Promise<void> {
   const { data: rows, error } = await supabase
     .from('task_results')
@@ -618,11 +619,15 @@ async function finishTask(
   }
 
   const results = rows ?? []
+  const isRedo = Boolean(redoSubtemplateId)
   let statuses: string[]
   if (subtemplates.length) {
-    statuses = subtemplates.map(
-      (s) => results.find((r) => r.subtemplate_id === s.id)?.status ?? 'waiting'
-    )
+    statuses = subtemplates.map((s) => {
+      const found = results.find((r) => r.subtemplate_id === s.id)
+      if (found) return found.status
+      // 单张重做只处理被点中的那一张：其它缺失的图按“失败”结算，不再自动补做。
+      return isRedo && s.id !== redoSubtemplateId ? 'failed' : 'waiting'
+    })
   } else {
     statuses = results.map((r) => r.status)
     while (statuses.length < imageCount) statuses.push('waiting')
@@ -646,7 +651,7 @@ async function finishTask(
   await supabase.from('tasks').update({
     status,
     error_message: null,
-    redo_subtemplate_id: null,
+    redo_subtemplate_id: isRedo && status !== 'succeeded' ? redoSubtemplateId : null,
     completed_at: hasWaiting ? null : new Date().toISOString()
   }).eq('id', taskId)
 }
