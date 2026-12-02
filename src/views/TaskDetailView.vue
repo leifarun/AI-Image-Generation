@@ -1064,7 +1064,7 @@ onBeforeUnmount(() => {
               type="textarea"
               :rows="5"
               resize="none"
-              :placeholder="'例如：\n尺寸改成40x60CM\n数量改成5PCS'"
+              :placeholder="'例如：\n尺寸改成 20×8cm，剃须刀放置在简约清新浴室场景的白色沥水台上，机身紧凑精致、便携，清澈水流冲刷并淋在剃须刀表面，水珠清晰可见，柔和自然光，突出防水功能'"
               class="requirement-input"
             />
             <span v-else class="field-hint">独立模板暂不支持单图要求</span>
