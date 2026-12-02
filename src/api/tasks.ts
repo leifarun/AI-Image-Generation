@@ -27,6 +27,7 @@ export interface TaskRow {
   retry_count: number
   image_count: number
   result_count: number
+  succeeded_count: number
   result_models: string[] | null
   result_reference_counts: number[] | null
   result_subtemplate_ids: Array<string | null> | null

@@ -35,10 +35,10 @@ export const TASK_STATUS_LIST: TaskStatusDef[] = [
   { value: 'pending_fetch', label: '待抓取', type: 'info' },
   { value: 'queued', label: '排队中', type: 'primary' },
   { value: 'generating', label: '生成中', type: 'primary' },
-  { value: 'succeeded', label: '已完成', type: 'success' },
+  { value: 'succeeded', label: '运行完成', type: 'success' },
   { value: 'partial_success', label: '部分成功', type: 'warning' },
   { value: 'partial_failure', label: '部分失败', type: 'danger' },
-  { value: 'failed', label: '失败', type: 'danger' }
+  { value: 'failed', label: '运行失败', type: 'danger' }
 ]
 
 export const FETCH_FAILURE_REASON = '竞品资料抓取失败（反爬、ASIN 找不到、网络错误等）'

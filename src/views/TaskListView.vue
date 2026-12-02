@@ -142,7 +142,7 @@ function handleReset() {
 }
 
 function progressText(row: TaskRow): string {
-  const done = Number(row.result_count ?? 0)
+  const done = Number(row.succeeded_count ?? row.result_count ?? 0)
   const total = Math.max(1, Number(row.image_count ?? 0))
   return `${done}/${total}`
 }
@@ -397,7 +397,7 @@ watch(gridHeight, (height) => {
           <StatusTag :status="row.status" />
         </template>
         <template #progress="{ row }">
-          <span :class="{ 'progress-done': row.result_count >= row.image_count }">
+          <span :class="{ 'progress-done': (row.succeeded_count ?? row.result_count ?? 0) >= row.image_count }">
             {{ progressText(row) }}
           </span>
         </template>
