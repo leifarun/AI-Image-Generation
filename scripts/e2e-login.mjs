@@ -38,7 +38,7 @@ let loggedIn = false
 for (let i = 0; i < 20; i++) {
   await new Promise((r) => setTimeout(r, 500))
   const url = page.url()
-  if (url.includes('#/dashboard') || url.includes('#/tasks')) {
+  if (url.includes('#/tasks')) {
     loggedIn = true
     break
   }

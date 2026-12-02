@@ -14,14 +14,8 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/layouts/AdminLayout.vue'),
-      redirect: '/dashboard',
+      redirect: '/tasks',
       children: [
-        {
-          path: 'dashboard',
-          name: 'dashboard',
-          component: () => import('@/views/DashboardView.vue'),
-          meta: { title: '工作台' }
-        },
         {
           path: 'tasks',
           name: 'task-list',
@@ -62,7 +56,7 @@ const router = createRouter({
     },
     {
       path: '/:pathMatch(.*)*',
-      redirect: '/dashboard'
+      redirect: '/tasks'
     }
   ]
 })

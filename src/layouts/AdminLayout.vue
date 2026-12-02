@@ -10,7 +10,6 @@ const userStore = useUserStore()
 
 const menus = computed(() => {
   const items: Array<{ path: string; title: string; adminOnly?: boolean; children?: Array<{ path: string; title: string }> }> = [
-    { path: '/dashboard', title: '工作台' },
     { path: '/tasks', title: '生成任务' },
     { path: '/sop-templates', title: '指令模板', adminOnly: true },
     {
@@ -94,7 +93,7 @@ async function handleCommand(command: string) {
 
       <main class="content">
         <router-view v-slot="{ Component }">
-          <keep-alive include="DashboardView,TaskListView">
+          <keep-alive include="TaskListView">
             <component :is="Component" />
           </keep-alive>
         </router-view>
