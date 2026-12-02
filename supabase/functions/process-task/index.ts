@@ -39,14 +39,12 @@ interface TaskRow {
   selling_points: string
   template_id: string | null
   model: string | null
-  template_content: string | null
   product_title: string | null
   brand_name: string | null
   product_bullets: string[] | null
   product_images: string[] | null
   fetch_mode: 'auto' | 'manual' | null
   status: string
-  prompt_assembled: string | null
   image_count: number
   subtemplate_ids: string[] | null
   subtemplate_notes: Record<string, string> | null

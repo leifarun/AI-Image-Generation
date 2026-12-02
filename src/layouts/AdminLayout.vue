@@ -4,26 +4,59 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessageBox } from 'element-plus'
 
+interface MenuEntry {
+  key: string
+  title: string
+  path?: string
+  disabled?: boolean
+  adminOnly?: boolean
+  children?: MenuEntry[]
+}
+
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const menus = computed(() => {
-  const items: Array<{ path: string; title: string; adminOnly?: boolean; children?: Array<{ path: string; title: string }> }> = [
-    { path: '/tasks', title: '生成任务' },
-    { path: '/sop-templates', title: '指令模板', adminOnly: true },
-    {
-      path: '/settings',
-      title: '系统管理',
-      adminOnly: true,
-      children: [
-        { path: '/settings/staff', title: '员工账号' },
-        { path: '/settings/general', title: '系统设置' }
-      ]
-    }
-  ]
-  return userStore.role === 'admin' ? items : items.filter((i) => !i.adminOnly)
-})
+const menuDefinitions: MenuEntry[] = [
+  {
+    key: 'tasks',
+    title: '生成任务',
+    children: [
+      { key: 'task-patrol', title: '全局巡检台', disabled: true },
+      { key: 'task-dispatch', title: '任务分控箱', disabled: true },
+      { key: 'task-image', title: '图片', path: '/tasks' },
+      { key: 'task-aplus', title: 'A+', disabled: true },
+      { key: 'task-video', title: '视频', disabled: true }
+    ]
+  },
+  {
+    key: 'sop-templates',
+    title: '指令模板',
+    adminOnly: true,
+    children: [
+      { key: 'sop-image', title: '图片', path: '/sop-templates' },
+      { key: 'sop-aplus', title: 'A+', disabled: true },
+      { key: 'sop-video', title: '视频', disabled: true }
+    ]
+  },
+  { key: 'staff', title: '员工账号', path: '/settings/staff', adminOnly: true },
+  {
+    key: 'settings',
+    title: '系统设置',
+    adminOnly: true,
+    children: [
+      { key: 'setting-image', title: '图片', path: '/settings/general' },
+      { key: 'setting-aplus', title: 'A+', disabled: true },
+      { key: 'setting-video', title: '视频', disabled: true }
+    ]
+  }
+]
+
+const menus = computed(() =>
+  userStore.role === 'admin'
+    ? menuDefinitions
+    : menuDefinitions.filter((item) => !item.adminOnly)
+)
 
 const activeMenu = computed(() => {
   if (route.path.startsWith('/tasks')) return '/tasks'
@@ -56,14 +89,21 @@ async function handleCommand(command: string) {
         active-text-color="#ffffff"
         class="sidebar-menu"
       >
-        <template v-for="item in menus" :key="item.path">
-          <el-sub-menu v-if="item.children" :index="item.path">
+        <template v-for="item in menus" :key="item.key">
+          <el-sub-menu v-if="item.children" :index="item.key">
             <template #title>{{ item.title }}</template>
-            <el-menu-item v-for="child in item.children" :key="child.path" :index="child.path">
+            <el-menu-item
+              v-for="child in item.children"
+              :key="child.key"
+              :index="child.path ?? child.key"
+              :disabled="child.disabled"
+            >
               {{ child.title }}
             </el-menu-item>
           </el-sub-menu>
-          <el-menu-item v-else :index="item.path">{{ item.title }}</el-menu-item>
+          <el-menu-item v-else :index="item.path ?? item.key" :disabled="item.disabled">
+            {{ item.title }}
+          </el-menu-item>
         </template>
       </el-menu>
     </aside>

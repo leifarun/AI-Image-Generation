@@ -9,7 +9,6 @@ export interface TaskRow {
   selling_points: string
   template_id: string | null
   model: string | null
-  prompt_assembled: string | null
   fetch_mode: 'auto' | 'manual' | null
   product_title: string | null
   brand_name: string | null
@@ -21,10 +20,7 @@ export interface TaskRow {
   subtemplate_prompts: Record<string, string> | null
   redo_subtemplate_id: string | null
   status: string
-  error_message: string | null
-  retry_count: number
   image_count: number
-  result_count: number
   succeeded_count: number
   result_models: string[] | null
   result_reference_counts: number[] | null

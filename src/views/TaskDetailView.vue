@@ -924,7 +924,7 @@ onBeforeUnmount(() => {
           <StatusTag :status="detail.status" />
         </el-descriptions-item>
         <el-descriptions-item label="进度">
-          {{ detail.succeeded_count ?? detail.results.length }} / {{ subtemplateRows.length || detail.image_count }}
+          {{ detail.succeeded_count }} / {{ subtemplateRows.length || detail.image_count }}
         </el-descriptions-item>
         <el-descriptions-item label="实际成本">
           {{ formatMoney(Number(detail.actual_cost ?? 0)) }}
