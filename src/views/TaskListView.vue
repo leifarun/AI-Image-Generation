@@ -13,6 +13,7 @@ import {
 } from '@/api/tasks'
 import {
   TASK_STATUS_LIST,
+  TASK_WAITING_STATUSES,
   getStatusLabel,
   getTaskGenerationTypeLabel
 } from '@/constants/task'
@@ -65,7 +66,8 @@ async function loadData() {
       page: page.current,
       pageSize: page.size,
       asins: parsedAsins.value.length ? parsedAsins.value : undefined,
-      status: filters.status || undefined,
+      status: filters.status && filters.status !== 'waiting' ? filters.status : undefined,
+      statuses: filters.status === 'waiting' ? [...TASK_WAITING_STATUSES] : undefined,
       marketplace: filters.marketplace || undefined,
       brand: filters.brand.trim() || undefined,
       creator: filters.creator.trim() || undefined,
@@ -87,7 +89,8 @@ function taskQuery(pageNumber: number, pageSize: number) {
     page: pageNumber,
     pageSize,
     asins: parsedAsins.value.length ? parsedAsins.value : undefined,
-    status: filters.status || undefined,
+    status: filters.status && filters.status !== 'waiting' ? filters.status : undefined,
+    statuses: filters.status === 'waiting' ? [...TASK_WAITING_STATUSES] : undefined,
     marketplace: filters.marketplace || undefined,
     brand: filters.brand.trim() || undefined,
     creator: filters.creator.trim() || undefined,

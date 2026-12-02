@@ -31,10 +31,10 @@ export interface TaskStatusDef {
   type: 'info' | 'primary' | 'warning' | 'success' | 'danger'
 }
 
+export const TASK_WAITING_STATUSES = ['pending_fetch', 'queued', 'generating'] as const
+
 export const TASK_STATUS_LIST: TaskStatusDef[] = [
-  { value: 'pending_fetch', label: '待抓取', type: 'info' },
-  { value: 'queued', label: '排队中', type: 'primary' },
-  { value: 'generating', label: '生成中', type: 'primary' },
+  { value: 'waiting', label: '等待运行', type: 'primary' },
   { value: 'succeeded', label: '运行完成', type: 'success' },
   { value: 'partial_success', label: '部分成功', type: 'warning' },
   { value: 'partial_failure', label: '部分失败', type: 'danger' },
@@ -55,6 +55,9 @@ export function getTaskFailureReason(
 const STATUS_MAP = new Map(TASK_STATUS_LIST.map((s) => [s.value, s]))
 
 export function getStatusDef(value: string | null | undefined): TaskStatusDef {
+  if (TASK_WAITING_STATUSES.includes(value as (typeof TASK_WAITING_STATUSES)[number])) {
+    return { value: value ?? '', label: '等待运行', type: 'primary' }
+  }
   return STATUS_MAP.get(value ?? '') ?? { value: value ?? '', label: value ?? '未知', type: 'info' }
 }
 
