@@ -502,7 +502,7 @@ function rowStatus(row: unknown, index: number): string {
   if (result) return result.status === 'failed' ? 'failed' : 'succeeded'
   const redoId = detail.value?.redo_subtemplate_id ?? null
   if (redoId) {
-    if (current.id === redoId) return detail.value?.status ?? 'queued'
+    if (current.id === redoId) return 'queued'
     return 'failed'
   }
   if (detail.value?.status === 'generating') {
