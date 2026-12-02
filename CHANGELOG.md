@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+## [0.1.94] - 2026-12-02
+
+### 修复
+
+- 补齐 `tasks.subtemplate_reference_images` 的前端读写权限，避免保存纠正参考图或重做时出现 `permission denied for table tasks`。
+
+### 数据库
+
+- 新增 `0055_subtemplate_reference_permissions.sql`。
+
 ## [0.1.93] - 2026-12-02
 
 ### 变更
