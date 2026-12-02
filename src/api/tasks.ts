@@ -17,6 +17,7 @@ export interface TaskRow {
   subtemplate_ids: string[] | null
   subtemplate_notes: Record<string, string> | null
   subtemplate_models: Record<string, string> | null
+  subtemplate_reference_images: Record<string, string> | null
   subtemplate_prompts: Record<string, string> | null
   redo_subtemplate_id: string | null
   status: string
@@ -103,6 +104,7 @@ export interface CreateTaskInput {
   subtemplate_ids?: string[]
   subtemplate_notes?: Record<string, string>
   subtemplate_models?: Record<string, string>
+  subtemplate_reference_images?: Record<string, string>
   model?: string
   product_title?: string
   brand_name?: string
@@ -150,6 +152,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
       subtemplate_ids: input.subtemplate_ids ?? [],
       subtemplate_notes: input.subtemplate_notes ?? {},
       subtemplate_models: input.subtemplate_models ?? {},
+      subtemplate_reference_images: input.subtemplate_reference_images ?? {},
       product_title: productTitle || null,
       brand_name: brandName || null,
       product_bullets: productBullets.length ? productBullets : null,
@@ -278,6 +281,19 @@ export async function updateTaskSubtemplateModels(
   const { error } = await supabase
     .from('tasks')
     .update({ subtemplate_models: models })
+    .eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+/** 保存每个子模板的纠正参考图（本地上传或 URL 地址） */
+export async function updateTaskSubtemplateReferenceImages(
+  id: string,
+  images: Record<string, string>
+): Promise<void> {
+  const supabase = requireSupabase()
+  const { error } = await supabase
+    .from('tasks')
+    .update({ subtemplate_reference_images: images })
     .eq('id', id)
   if (error) throw new Error(error.message)
 }

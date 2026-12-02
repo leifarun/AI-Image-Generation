@@ -49,6 +49,7 @@ interface TaskRow {
   subtemplate_ids: string[] | null
   subtemplate_notes: Record<string, string> | null
   subtemplate_models: Record<string, string> | null
+  subtemplate_reference_images: Record<string, string> | null
   redo_subtemplate_id: string | null
 }
 
@@ -320,6 +321,10 @@ async function handleTask(taskId: string): Promise<void> {
     t.subtemplate_models && typeof t.subtemplate_models === 'object'
       ? t.subtemplate_models
       : {}
+  const subtemplateReferenceImages: Record<string, string> =
+    t.subtemplate_reference_images && typeof t.subtemplate_reference_images === 'object'
+      ? t.subtemplate_reference_images
+      : {}
   const subtemplates: Array<{ id: string; name: string; content: string }> = []
   for (const id of subtemplateIds) {
     const { data: sub } = await supabase
@@ -502,8 +507,17 @@ async function handleTask(taskId: string): Promise<void> {
   const prompt = `${promptBase}\n\n（本次只生成第 ${index + 1}/${imageCount} 张图，对应图序：${child?.name ?? `图${index + 1}`}，请严格按照上面规则执行）`
 
   try {
+    const correctionImage = child
+      ? (subtemplateReferenceImages[child.id] ?? '').trim()
+      : ''
+    const referenceUrls = correctionImage
+      ? [correctionImage, ...(productImages ?? []).filter(Boolean)].slice(
+          0,
+          runtimeSettings.referenceImageLimit
+        )
+      : (productImages ?? []).filter(Boolean).slice(0, runtimeSettings.referenceImageLimit)
     const referenceImages = await prepareReferenceImages(
-      productImages,
+      referenceUrls,
       taskId,
       runtimeSettings.referenceMaxEdge,
       runtimeSettings.referenceJpegQuality,

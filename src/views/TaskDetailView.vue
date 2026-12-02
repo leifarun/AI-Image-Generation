@@ -11,6 +11,7 @@ import {
   updateTaskProductData,
   updateTaskSubtemplateModels,
   updateTaskSubtemplateNotes,
+  updateTaskSubtemplateReferenceImages,
   uploadReferenceImage,
   resolveTaskResultUrls
 } from '@/api/tasks'
@@ -76,6 +77,8 @@ const activePromptText = ref('')
 const activePromptTitle = ref('AI指令')
 const resizeHint = reactive({ visible: false, x: 0, y: 0, width: 0 })
 const fileInput = ref<HTMLInputElement>()
+const referenceFileInput = ref<HTMLInputElement>()
+const pendingReferenceRowId = ref<string | null>(null)
 let resizeHintTimer: ReturnType<typeof setTimeout> | null = null
 let removeResizeListeners: (() => void) | null = null
 let taskPollTimer: ReturnType<typeof setTimeout> | null = null
@@ -107,6 +110,7 @@ const productForm = reactive({
 const notes = reactive<Record<string, string>>({})
 const selected = reactive<Record<string, boolean>>({})
 const rowModels = reactive<Record<string, string>>({})
+const referenceImages = reactive<Record<string, string>>({})
 
 const parentTemplates = computed(() => templates.value.filter((t) => !t.parent_id))
 const selectedTemplate = computed(
@@ -278,11 +282,13 @@ function resetCreateSelections() {
   for (const key of Object.keys(notes)) delete notes[key]
   for (const key of Object.keys(selected)) delete selected[key]
   for (const key of Object.keys(rowModels)) delete rowModels[key]
+  for (const key of Object.keys(referenceImages)) delete referenceImages[key]
   for (const row of subtemplateRows.value) {
     if (row.id) {
       notes[row.id] = ''
       selected[row.id] = false
       rowModels[row.id] = createForm.model
+      referenceImages[row.id] = ''
     }
   }
 }
@@ -374,14 +380,17 @@ async function initializeCreate() {
 function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
   for (const key of Object.keys(notes)) delete notes[key]
   for (const key of Object.keys(rowModels)) delete rowModels[key]
+  for (const key of Object.keys(referenceImages)) delete referenceImages[key]
   const sourceNotes = taskDetail.subtemplate_notes ?? {}
   const sourceModels = taskDetail.subtemplate_models ?? {}
+  const sourceReferenceImages = taskDetail.subtemplate_reference_images ?? {}
   for (const [key, value] of Object.entries(sourceNotes)) notes[key] = value
   for (const row of subtemplateRows.value) {
     if (row.id) {
       if (notes[row.id] === undefined) notes[row.id] = ''
       rowModels[row.id] =
         sourceModels[row.id] || taskDetail.model || createForm.model
+      referenceImages[row.id] = sourceReferenceImages[row.id] ?? ''
     }
   }
 
@@ -613,6 +622,59 @@ function modelsPayload(): Record<string, string> {
   return payload
 }
 
+function referenceImagesPayload(): Record<string, string> {
+  const payload: Record<string, string> = {}
+  for (const row of subtemplateRows.value) {
+    if (!row.id) continue
+    const url = (referenceImages[row.id] ?? '').trim()
+    if (url) payload[row.id] = url
+  }
+  return payload
+}
+
+function requestReferenceUpload(row: unknown) {
+  const current = row as SubtemplateRow
+  if (!current.id) return
+  pendingReferenceRowId.value = current.id
+  referenceFileInput.value?.click()
+}
+
+async function handleReferenceFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const rowId = pendingReferenceRowId.value
+  const file = input.files?.[0]
+  pendingReferenceRowId.value = null
+  input.value = ''
+  if (!rowId || !file) return
+  try {
+    const url = await uploadReferenceImage(file)
+    referenceImages[rowId] = url
+    ElMessage.success('纠正参考图已上传')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '上传失败')
+  }
+}
+
+async function handleReferenceUrl(row: unknown) {
+  const current = row as SubtemplateRow
+  if (!current.id) return
+  try {
+    const { value } = await ElMessageBox.prompt('请输入纠正参考图的图片 URL', '纠正参考图', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputValue: referenceImages[current.id] ?? ''
+    })
+    referenceImages[current.id] = value.trim()
+  } catch {
+    // 取消
+  }
+}
+
+function removeReferenceImage(row: unknown) {
+  const current = row as SubtemplateRow
+  if (current.id) referenceImages[current.id] = ''
+}
+
 function openRowPrompt(row: unknown, index: number): void {
   if (!detail.value) return
   const current = row as SubtemplateRow
@@ -699,6 +761,7 @@ async function submitCreate() {
       subtemplate_ids: selectedChildren.value.length ? selectedSubtemplateIds.value : [],
       subtemplate_notes: notesPayload(),
       subtemplate_models: modelsPayload(),
+      subtemplate_reference_images: referenceImagesPayload(),
       model: createForm.model,
       ...product
     })
@@ -730,6 +793,7 @@ async function saveAll() {
     }
     await updateTaskSubtemplateModels(detail.value.id, modelsPayload())
     await updateTaskSubtemplateNotes(detail.value.id, notesPayload())
+    await updateTaskSubtemplateReferenceImages(detail.value.id, referenceImagesPayload())
     ElMessage.success('任务已保存')
     await initialize()
   } catch (e) {
@@ -796,6 +860,7 @@ async function handleRetryRow(row: unknown) {
     }
     await updateTaskSubtemplateModels(detail.value.id, modelsPayload())
     await updateTaskSubtemplateNotes(detail.value.id, notesPayload())
+    await updateTaskSubtemplateReferenceImages(detail.value.id, referenceImagesPayload())
     await retryTaskImage(detail.value.id, current.id)
     ElMessage.success('已重新排队生成该张图片')
     await initialize()
@@ -997,6 +1062,7 @@ onBeforeUnmount(() => {
           </el-row>
         </el-form>
         <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="handleFiles" />
+        <input ref="referenceFileInput" type="file" accept="image/*" hidden @change="handleReferenceFile" />
       </div>
     </el-card>
 
@@ -1070,6 +1136,39 @@ onBeforeUnmount(() => {
               class="requirement-input"
             />
             <span v-else class="field-hint">独立模板暂不支持单图要求</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="纠正参考图" width="205" align="center">
+          <template #default="{ row }">
+            <div class="reference-cell">
+              <el-image
+                v-if="referenceImages[row.id]"
+                :src="referenceImages[row.id]"
+                :preview-src-list="[referenceImages[row.id]]"
+                :z-index="4000"
+                preview-teleported
+                fit="cover"
+                class="reference-thumb"
+              />
+              <span v-else class="field-hint">未上传</span>
+              <div class="reference-actions">
+                <el-button link type="primary" size="small" @click="requestReferenceUpload(row)">
+                  本地上传
+                </el-button>
+                <el-button link type="primary" size="small" @click="handleReferenceUrl(row)">
+                  URL
+                </el-button>
+                <el-button
+                  v-if="referenceImages[row.id]"
+                  link
+                  type="danger"
+                  size="small"
+                  @click="removeReferenceImage(row)"
+                >
+                  移除
+                </el-button>
+              </div>
+            </div>
           </template>
         </el-table-column>
         <el-table-column v-if="isCreate" label="开关" width="88" align="center">
@@ -1368,6 +1467,26 @@ onBeforeUnmount(() => {
   height: 180px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
+}
+
+.reference-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.reference-thumb {
+  width: 160px;
+  height: 160px;
+  border-radius: 6px;
+  border: 1px solid #ebeef5;
+}
+
+.reference-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 :global(.el-image-viewer__wrapper) {
