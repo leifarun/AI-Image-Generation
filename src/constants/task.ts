@@ -1,28 +1,5 @@
 import type { VxeGlobalRendererHandles } from 'vxe-table'
 
-export type TaskGenerationType = 'image' | 'aplus' | 'video'
-
-export interface TaskGenerationTypeDef {
-  value: TaskGenerationType
-  label: string
-}
-
-export const TASK_GENERATION_TYPE_LIST: TaskGenerationTypeDef[] = [
-  { value: 'image', label: '图片' },
-  { value: 'aplus', label: 'A+' },
-  { value: 'video', label: '视频' }
-]
-
-const GENERATION_TYPE_MAP = new Map(
-  TASK_GENERATION_TYPE_LIST.map((item) => [item.value, item])
-)
-
-export function getTaskGenerationTypeLabel(
-  value: string | null | undefined
-): string {
-  return GENERATION_TYPE_MAP.get((value as TaskGenerationType | null) ?? 'image')?.label ?? '图片'
-}
-
 /** 任务状态统一配置：value 对应数据库枚举，供列表、详情、筛选共用 */
 export interface TaskStatusDef {
   value: string

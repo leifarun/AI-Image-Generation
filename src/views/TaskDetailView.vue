@@ -28,10 +28,6 @@ import {
 import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
-import {
-  TASK_GENERATION_TYPE_LIST,
-  getTaskGenerationTypeLabel
-} from '@/constants/task'
 import { assemblePrompt } from '@/utils/prompt'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
 import {
@@ -96,7 +92,6 @@ const supportedMarketplaces = ref<string[]>([])
 const createForm = reactive({
   asin: '',
   marketplace: 'US',
-  generation_type: 'image' as 'image' | 'aplus' | 'video',
   selling_points: '',
   template_id: null as string | null,
   model: ''
@@ -697,7 +692,6 @@ async function submitCreate() {
     const id = await createTask({
       asin: createForm.asin,
       marketplace: createForm.marketplace,
-      generation_type: createForm.generation_type,
       selling_points: createForm.selling_points,
       template_id: createForm.template_id,
       subtemplate_ids: selectedChildren.value.length ? selectedSubtemplateIds.value : [],
@@ -840,19 +834,6 @@ onBeforeUnmount(() => {
       <el-form label-position="top">
         <el-row :gutter="16">
           <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="生成类型" required>
-              <el-select v-model="createForm.generation_type" style="width: 100%">
-                <el-option
-                  v-for="item in TASK_GENERATION_TYPE_LIST"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                />
-              </el-select>
-              <div class="field-hint">A+/视频当前仅做任务分类，生成流程仍使用现有图片模型。</div>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24" :sm="12" :md="8">
             <el-form-item label="ASIN（亚马逊商品编号）" required>
               <el-input v-model="createForm.asin" placeholder="例如 B0XXXXXXXX" clearable />
             </el-form-item>
@@ -933,9 +914,6 @@ onBeforeUnmount(() => {
       <el-descriptions :column="3" border size="small">
         <el-descriptions-item label="ASIN">{{ detail.asin }}</el-descriptions-item>
         <el-descriptions-item label="站点">{{ detail.marketplace }}</el-descriptions-item>
-        <el-descriptions-item label="生成类型">
-          {{ getTaskGenerationTypeLabel(detail.generation_type) }}
-        </el-descriptions-item>
         <el-descriptions-item label="模型">{{ formatDoubaoModelLabel(detail.model) }}</el-descriptions-item>
         <el-descriptions-item label="使用模板">{{ detail.template_name || '—' }}</el-descriptions-item>
         <el-descriptions-item label="提交人">{{ detail.creator_name || '—' }}</el-descriptions-item>

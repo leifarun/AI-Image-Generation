@@ -14,8 +14,7 @@ import {
 import {
   TASK_STATUS_LIST,
   TASK_WAITING_STATUSES,
-  getStatusLabel,
-  getTaskGenerationTypeLabel
+  getStatusLabel
 } from '@/constants/task'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
 import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
@@ -159,11 +158,10 @@ async function exportCsv() {
     const rows = selectedRows.value.length
       ? [...selectedRows.value]
       : await fetchAllFilteredTasks()
-    const header = ['ASIN', '站点', '生成类型', '竞品品牌', '竞品标题', '模板', '模型', '提交人', '状态', '进度', '实际成本', '提交时间']
+    const header = ['ASIN', '站点', '竞品品牌', '竞品标题', '模板', '模型', '提交人', '状态', '进度', '实际成本', '提交时间']
     const body = rows.map((r) => [
       r.asin,
       r.marketplace,
-      getTaskGenerationTypeLabel(r.generation_type),
       r.brand_name ?? '',
       r.product_title ?? '',
       r.template_name ?? '',
@@ -256,12 +254,6 @@ const gridOptions = reactive<VxeGridProps>({
     { field: 'creator_name', title: '提交人', width: 82, fixed: 'left' },
     { field: 'asin', title: 'ASIN', width: 112, fixed: 'left' },
     { field: 'marketplace', title: '站点', width: 62 },
-    {
-      field: 'generation_type',
-      title: '生成类型',
-      width: 90,
-      formatter: ({ cellValue }) => getTaskGenerationTypeLabel(cellValue)
-    },
     { field: 'selling_points', title: '竞品卖点补充', width: 188, showOverflow: true },
     { field: 'template_name', title: '模板', width: 140, showOverflow: true },
     { field: 'model', title: '模型', width: 180, formatter: ({ row }) => modelText(row) },

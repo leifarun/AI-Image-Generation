@@ -1,13 +1,11 @@
 import { requireSupabase } from '@/api/supabase'
 import { fetchDefaultDoubaoModel } from '@/api/settings'
 import { MAX_REFERENCE_IMAGES } from '@/constants/pricing'
-import type { TaskGenerationType } from '@/constants/task'
 
 export interface TaskRow {
   id: string
   asin: string
   marketplace: string
-  generation_type: TaskGenerationType
   selling_points: string
   template_id: string | null
   model: string | null
@@ -104,7 +102,6 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
 export interface CreateTaskInput {
   asin: string
   marketplace: string
-  generation_type: TaskGenerationType
   selling_points: string
   template_id: string | null
   subtemplate_ids?: string[]
@@ -150,7 +147,6 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
     .insert({
       asin: input.asin.trim(),
       marketplace: input.marketplace,
-      generation_type: input.generation_type,
       selling_points: input.selling_points.trim(),
       template_id: input.template_id,
       model,
