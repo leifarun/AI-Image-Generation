@@ -1291,8 +1291,6 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 30;
-  margin-top: -6px;
-  margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1301,16 +1299,6 @@ onBeforeUnmount(() => {
   border: 1px solid #e4e7ed;
   border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-
-  &::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 100%;
-    height: 60px;
-    background: #fff;
-  }
 
   .title {
     font-size: 14px;

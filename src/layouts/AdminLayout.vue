@@ -64,6 +64,9 @@ const activeMenu = computed(() => {
 })
 
 const breadcrumb = computed(() => (route.meta.title as string) ?? '')
+const isTaskWorkspaceRoute = computed(
+  () => route.name === 'task-create' || route.name === 'task-detail'
+)
 
 async function handleCommand(command: string) {
   if (command === 'logout') {
@@ -131,7 +134,7 @@ async function handleCommand(command: string) {
         </div>
       </header>
 
-      <main class="content">
+      <main class="content" :class="{ 'content--task-workspace': isTaskWorkspaceRoute }">
         <router-view v-slot="{ Component }">
           <keep-alive include="TaskListView">
             <component :is="Component" />
@@ -236,5 +239,9 @@ async function handleCommand(command: string) {
   flex: 1;
   overflow-y: auto;
   padding: 12px;
+}
+
+.content--task-workspace {
+  padding-top: 0;
 }
 </style>
