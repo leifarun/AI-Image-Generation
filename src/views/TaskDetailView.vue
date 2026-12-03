@@ -1798,7 +1798,7 @@ onBeforeUnmount(() => {
 
 .subtemplate-table :deep(.el-table__header-wrapper) {
   position: sticky;
-  top: 89px;
+  top: 95px;
   z-index: 5;
   background: #fff;
 }
