@@ -1367,12 +1367,12 @@ watch(isProductMode, async () => {
 }
 
 .search-field-filter {
-  width: 70px;
+  width: 88px;
   flex-shrink: 0;
 }
 
 .match-mode-filter {
-  width: 59px;
+  width: 72px;
   flex-shrink: 0;
 }
 
@@ -1434,7 +1434,7 @@ watch(isProductMode, async () => {
 }
 
 .date-filter-group {
-  width: 236px;
+  width: 257px;
   min-width: 0;
   flex-shrink: 0;
   display: flex;
@@ -1458,7 +1458,7 @@ watch(isProductMode, async () => {
 
 .date-field-fixed,
 .date-field-select {
-  width: 83px;
+  width: 104px;
   flex-shrink: 0;
   height: 30px;
 }
