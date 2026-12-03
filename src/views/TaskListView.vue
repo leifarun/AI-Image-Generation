@@ -263,13 +263,6 @@ function productDataSummary(row: TaskRow): string {
   return `五点 ${bulletCount} 条 / 图片 ${imageCount} 张`
 }
 
-function productDataTitle(row: TaskRow): string {
-  const brand = row.brand_name?.trim() ?? ''
-  const title = row.product_title?.trim() ?? ''
-  const bullets = (row.product_bullets ?? []).filter(Boolean).join('\n')
-  return [brand, title, bullets].filter(Boolean).join('\n') || '尚未获取竞品资料'
-}
-
 function firstGenerationText(row: TaskRow): string {
   return formatDurationMs(diffMs(row.first_started_at, row.first_completed_at))
 }
@@ -640,9 +633,45 @@ watch(isProductMode, () => {
           {{ formatMoney(Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts))) }}
         </template>
         <template #product="{ row }">
-          <span class="product-data-summary" :title="productDataTitle(row)">
-            {{ productDataSummary(row) }}
-          </span>
+          <el-popover
+            placement="right-start"
+            :width="560"
+            trigger="hover"
+            :show-after="180"
+            :hide-after="0"
+            popper-class="product-data-popover"
+          >
+            <template #reference>
+              <span class="product-data-summary">
+                {{ productDataSummary(row) }}
+              </span>
+            </template>
+            <div class="product-data-card">
+              <div class="product-data-card-head">
+                <span>竞品资料</span>
+                <span class="product-data-count">
+                  {{ row.product_bullets?.length || 0 }} 条五点
+                </span>
+              </div>
+              <div class="product-data-line">
+                <span class="product-data-label">品牌：</span>
+                <span class="product-data-value">{{ row.brand_name || '—' }}</span>
+              </div>
+              <div class="product-data-line">
+                <span class="product-data-label">标题：</span>
+                <span class="product-data-value">{{ row.product_title || '—' }}</span>
+              </div>
+              <div class="product-data-line product-data-bullets">
+                <span class="product-data-label">五点：</span>
+                <ol v-if="row.product_bullets?.length" class="product-bullet-list">
+                  <li v-for="(bullet, bulletIndex) in row.product_bullets" :key="bulletIndex">
+                    {{ bullet }}
+                  </li>
+                </ol>
+                <span v-else class="product-data-value">暂未获取五点描述</span>
+              </div>
+            </div>
+          </el-popover>
         </template>
         <template #gen="{ row }">
           {{ firstGenerationText(row) }}
@@ -803,6 +832,73 @@ watch(isProductMode, () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: help;
+}
+
+:global(.product-data-popover) {
+  padding: 0 !important;
+}
+
+.product-data-card {
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 16px 18px;
+  scrollbar-gutter: stable;
+}
+
+.product-data-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ebeef5;
+  color: #303133;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.product-data-count {
+  flex-shrink: 0;
+  color: #909399;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.product-data-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.product-data-label {
+  flex-shrink: 0;
+  color: #303133;
+  font-weight: 600;
+}
+
+.product-data-value {
+  min-width: 0;
+  color: #606266;
+  word-break: break-word;
+}
+
+.product-data-bullets {
+  margin-bottom: 0;
+}
+
+.product-bullet-list {
+  margin: 0;
+  padding-left: 22px;
+  color: #606266;
+}
+
+.product-bullet-list li + li {
+  margin-top: 8px;
 }
 
 .thumb-cell {
