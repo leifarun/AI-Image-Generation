@@ -38,7 +38,7 @@ begin
   v_image_count := greatest(coalesce(cardinality(p_subtemplate_ids), 1), 1);
 
   update public.tasks
-  set subtemplate_ids = coalesce(p_subtemplate_ids, array[]::uuid[]),
+  set subtemplate_ids = coalesce(to_jsonb(p_subtemplate_ids), '[]'::jsonb),
       image_count = v_image_count,
       status = case
         when product_title is not null or product_bullets is not null then 'queued'
