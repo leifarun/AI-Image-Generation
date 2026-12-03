@@ -60,12 +60,16 @@ const menus = computed(() =>
 
 const activeMenu = computed(() => {
   if (route.path.startsWith('/tasks')) return '/tasks'
+  if (route.path.startsWith('/products')) return '/products'
   return route.path
 })
 
 const breadcrumb = computed(() => (route.meta.title as string) ?? '')
 const isTaskWorkspaceRoute = computed(
-  () => route.name === 'task-create' || route.name === 'task-detail'
+  () =>
+    route.name === 'task-create' ||
+    route.name === 'task-detail' ||
+    route.name === 'product-create'
 )
 
 async function handleCommand(command: string) {

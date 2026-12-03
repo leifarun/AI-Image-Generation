@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleClose, Search } from '@element-plus/icons-vue'
@@ -11,6 +11,7 @@ import {
   fetchTaskResultImages,
   deleteTask,
   resolveTaskResultUrls,
+  type AssetType,
   type TaskRow,
   type TaskResultImage
 } from '@/api/tasks'
@@ -44,10 +45,13 @@ const gridHeight = computed(() =>
 
 const filters = reactive({
   asin: '',
+  searchField: 'asin' as 'asin' | 'msku' | 'brand_name' | 'product_title',
+  matchMode: 'exact' as 'exact' | 'fuzzy',
   status: '',
   marketplace: '',
   brand: '',
   creator: '',
+  assetType: '' as '' | AssetType,
   dateRange: [] as string[]
 })
 
@@ -59,6 +63,18 @@ const parsedAsins = computed(() =>
       .filter(Boolean)
   )]
 )
+const searchPlaceholder = computed(() => {
+  if (filters.searchField === 'asin' && filters.matchMode === 'exact') {
+    return '搜索 ASIN，支持批量（最多 100 个）'
+  }
+  const labels = {
+    asin: '竞品ASIN',
+    msku: 'MSKU',
+    brand_name: '竞品品牌',
+    product_title: '产品标题'
+  }
+  return `按${labels[filters.searchField]}${filters.matchMode === 'fuzzy' ? '模糊' : '精确'}搜索`
+})
 
 const tableData = ref<TaskRow[]>([])
 const thumbnails = ref<Record<string, string>>({})
@@ -70,18 +86,30 @@ const total = ref(0)
 const page = reactive({ current: 1, size: 20 })
 let lastLoadedAt = 0
 const CACHE_TTL_MS = 30_000
+const columnConfigVisible = ref(false)
+const exportDialogVisible = ref(false)
+const taskColumnVisibility = reactive<Record<string, boolean>>({})
+const productColumnVisibility = reactive<Record<string, boolean>>({})
+const exportSelection = reactive<Record<string, boolean>>({})
 
 async function loadData() {
   loading.value = true
   try {
+    const batchAsinSearch = filters.searchField === 'asin' && filters.matchMode === 'exact'
     const result = await fetchTasks({
       page: page.current,
       pageSize: page.size,
-      asins: parsedAsins.value.length ? parsedAsins.value : undefined,
+      asins: batchAsinSearch && parsedAsins.value.length ? parsedAsins.value : undefined,
+      keyword: filters.asin.trim() && !batchAsinSearch ? filters.asin.trim() : undefined,
+      keywordField: filters.searchField,
+      keywordMode: filters.matchMode,
       status: filters.status || undefined,
       marketplace: filters.marketplace || undefined,
       brand: filters.brand.trim() || undefined,
       creator: filters.creator.trim() || undefined,
+      assetType: isProductMode.value
+        ? filters.assetType || undefined
+        : 'image',
       from: filters.dateRange[0] ? new Date(filters.dateRange[0]).toISOString() : undefined,
       to: filters.dateRange[1] ? new Date(filters.dateRange[1]).toISOString() : undefined
     })
@@ -184,14 +212,19 @@ function orderedGeneratedImagePaths(
 }
 
 function taskQuery(pageNumber: number, pageSize: number) {
+  const batchAsinSearch = filters.searchField === 'asin' && filters.matchMode === 'exact'
   return {
     page: pageNumber,
     pageSize,
-    asins: parsedAsins.value.length ? parsedAsins.value : undefined,
+    asins: batchAsinSearch && parsedAsins.value.length ? parsedAsins.value : undefined,
+    keyword: filters.asin.trim() && !batchAsinSearch ? filters.asin.trim() : undefined,
+    keywordField: filters.searchField,
+    keywordMode: filters.matchMode,
     status: filters.status || undefined,
     marketplace: filters.marketplace || undefined,
     brand: filters.brand.trim() || undefined,
     creator: filters.creator.trim() || undefined,
+    assetType: isProductMode.value ? filters.assetType || undefined : 'image',
     from: filters.dateRange[0] ? new Date(filters.dateRange[0]).toISOString() : undefined,
     to: filters.dateRange[1] ? new Date(filters.dateRange[1]).toISOString() : undefined
   }
@@ -221,7 +254,7 @@ function handleSelectionChange({ records }: { records: TaskRow[] }) {
 }
 
 function handleSearch() {
-  if (parsedAsins.value.length > 100) {
+  if (filters.searchField === 'asin' && filters.matchMode === 'exact' && parsedAsins.value.length > 100) {
     ElMessage.warning(`最多查询 100 个 ASIN，当前识别到 ${parsedAsins.value.length} 个`)
     return
   }
@@ -232,10 +265,13 @@ function handleSearch() {
 
 function handleReset() {
   filters.asin = ''
+  filters.searchField = 'asin'
+  filters.matchMode = 'exact'
   filters.status = ''
   filters.marketplace = ''
   filters.brand = ''
   filters.creator = ''
+  filters.assetType = ''
   filters.dateRange = []
   page.current = 1
   clearSelection()
@@ -243,9 +279,24 @@ function handleReset() {
 }
 
 function progressText(row: TaskRow): string {
+  if (!hasRequestedAsset(row, 'image')) return '—'
   const done = Number(row.succeeded_count ?? 0)
   const total = Math.max(1, Number(row.image_count ?? 0))
   return `${done}/${total}`
+}
+
+function hasRequestedAsset(row: TaskRow, type: AssetType): boolean {
+  const requested = row.requested_asset_types?.length ? row.requested_asset_types : ['image']
+  return requested.includes(type)
+}
+
+function assetCount(row: TaskRow, type: AssetType): number {
+  return hasRequestedAsset(row, type) ? 1 : 0
+}
+
+function assetResultText(row: TaskRow, type: AssetType): string {
+  if (!hasRequestedAsset(row, type)) return '—'
+  return '待开发'
 }
 
 function modelText(row: TaskRow): string {
@@ -280,51 +331,148 @@ function galleryWidth(row: TaskRow): number {
   return Math.min(820, Math.max(220, count * 104 + 16))
 }
 
+interface ListColumnOption {
+  field: string
+  title: string
+  locked?: boolean
+  exportable?: boolean
+  exportValue: (row: TaskRow, index: number) => string | number
+}
+
+const taskColumnOptions: ListColumnOption[] = [
+  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
+  { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
+  { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
+  { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(row.display_status || row.status) },
+  { field: 'progress_summary', title: '进度', exportValue: (row) => progressText(row) },
+  { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
+  { field: 'marketplace', title: '竞品站点', exportValue: (row) => row.marketplace },
+  { field: 'model', title: 'Ai模型', exportValue: (row) => modelText(row) },
+  { field: 'template_name', title: '指令模板', exportValue: (row) => row.template_name ?? '' },
+  { field: 'actual_cost_summary', title: '实际成本', exportValue: (row) => Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts)).toFixed(2) },
+  { field: 'image_count', title: '图片数量', exportValue: (row) => row.image_count ?? 0 },
+  { field: 'created_at', title: '首次创建时间', exportValue: (row) => formatDateTime(row.created_at) },
+  { field: 'first_completed_at', title: '首次结束时间', exportValue: (row) => formatDateTime(row.first_completed_at) },
+  { field: 'first_gen_duration', title: '首次生成耗时', exportValue: (row) => firstGenerationText(row) },
+  { field: 'first_queue_duration', title: '首次排队耗时', exportValue: (row) => firstQueueText(row) },
+  { field: 'avg_duration', title: '平均生成时间', exportValue: (row) => avgText(row) },
+  { field: 'result_summary', title: '生成结果', exportValue: (row) => (resultThumbs.value[row.id] ?? []).join(' | ') }
+]
+
+const productColumnOptions: ListColumnOption[] = [
+  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
+  { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
+  { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
+  { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(row.display_status || row.status) },
+  { field: 'progress_summary', title: '进度', exportValue: (row) => progressText(row) },
+  { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
+  { field: 'marketplace', title: '竞品站点', exportValue: (row) => row.marketplace },
+  { field: 'product_summary', title: '竞品资料', exportValue: (row) => productDataSummary(row) },
+  { field: 'actual_cost_summary', title: '实际成本', exportValue: (row) => Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts)).toFixed(2) },
+  { field: 'created_at', title: '首次创建日期', exportValue: (row) => formatDate(row.created_at) },
+  { field: 'image_count', title: '图片数量', exportValue: (row) => row.image_count ?? 0 },
+  { field: 'aplus_count', title: 'A+数量', exportValue: (row) => assetCount(row, 'aplus') },
+  { field: 'video_count', title: '视频数量', exportValue: (row) => assetCount(row, 'video') },
+  { field: 'image_result', title: '图片生成结果', exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
+  { field: 'aplus_result', title: 'A+生成结果', exportValue: (row) => assetResultText(row, 'aplus') },
+  { field: 'video_result', title: '视频生成结果', exportValue: (row) => assetResultText(row, 'video') },
+  { field: 'action', title: '操作', locked: true, exportable: false, exportValue: () => '' }
+]
+
+const currentColumnOptions = computed(() =>
+  isProductMode.value ? productColumnOptions : taskColumnOptions
+)
+const currentColumnVisibility = computed(() =>
+  isProductMode.value ? productColumnVisibility : taskColumnVisibility
+)
+const exportableColumnOptions = computed(() =>
+  currentColumnOptions.value.filter((column) => column.exportable !== false)
+)
+
+function loadColumnPreferences() {
+  for (const [mode, options, target] of [
+    ['task', taskColumnOptions, taskColumnVisibility],
+    ['product', productColumnOptions, productColumnVisibility]
+  ] as const) {
+    let stored: Record<string, boolean> = {}
+    try {
+      stored = JSON.parse(localStorage.getItem(`column-config:${mode}`) ?? '{}')
+    } catch {
+      stored = {}
+    }
+    for (const option of options) {
+      target[option.field] = stored[option.field] ?? true
+    }
+  }
+}
+
+function saveColumnPreferences() {
+  const mode = isProductMode.value ? 'product' : 'task'
+  localStorage.setItem(
+    `column-config:${mode}`,
+    JSON.stringify(currentColumnVisibility.value)
+  )
+}
+
+function applyColumnVisibility() {
+  for (const option of currentColumnOptions.value) {
+    if (currentColumnVisibility.value[option.field] === false) {
+      void gridRef.value?.hideColumn(option.field)
+    } else {
+      void gridRef.value?.showColumn(option.field)
+    }
+  }
+}
+
+function setColumnVisibility(field: string, visible: boolean) {
+  currentColumnVisibility.value[field] = visible
+  if (visible) {
+    void gridRef.value?.showColumn(field)
+  } else {
+    void gridRef.value?.hideColumn(field)
+  }
+  saveColumnPreferences()
+}
+
+function resetColumnVisibility() {
+  for (const option of currentColumnOptions.value) {
+    currentColumnVisibility.value[option.field] = true
+    void gridRef.value?.showColumn(option.field)
+  }
+  saveColumnPreferences()
+}
+
+function openExportDialog() {
+  for (const option of exportableColumnOptions.value) {
+    if (exportSelection[option.field] === undefined) exportSelection[option.field] = true
+  }
+  exportDialogVisible.value = true
+}
+
+function toggleAllExportColumns(checked: boolean) {
+  for (const option of exportableColumnOptions.value) {
+    exportSelection[option.field] = checked
+  }
+}
+
+loadColumnPreferences()
+
 async function exportCsv() {
   try {
+    const columns = exportableColumnOptions.value.filter(
+      (column) => exportSelection[column.field] !== false
+    )
+    if (!columns.length) {
+      ElMessage.warning('请至少选择一个导出字段')
+      return
+    }
     const rows = selectedRows.value.length
       ? [...selectedRows.value]
       : await fetchAllFilteredTasks()
-    let header: string[]
-    let body: Array<Array<string | number>>
-    if (isProductMode.value) {
-      header = ['#', '图片', 'MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', '竞品资料', '实际成本', '首次创建日期', '图片数量', 'A+数量', '视频数量']
-      body = rows.map((r, index) => [
-        String(index + 1),
-        thumbnails.value[r.id] ?? r.first_result_image ?? '',
-        r.msku ?? '',
-        r.submitter_name ?? r.creator_name ?? '',
-        getStatusLabel(r.display_status || r.status),
-        progressText(r),
-        r.asin,
-        r.marketplace,
-        productDataSummary(r),
-        Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
-        formatDate(r.created_at),
-        String(r.image_count ?? 0),
-        '0',
-        '0'
-      ])
-    } else {
-      header = ['MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', 'Ai模型', '指令模板', '实际成本', '图片数量', '首次创建时间', '首次结束时间', '首次生成耗时', '首次排队耗时', '平均生成时间']
-      body = rows.map((r) => [
-        r.msku ?? '',
-        r.submitter_name ?? r.creator_name ?? '',
-        getStatusLabel(r.display_status || r.status),
-        progressText(r),
-        r.asin,
-        r.marketplace,
-        modelText(r),
-        r.template_name ?? '',
-        Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
-        r.image_count ?? 0,
-        formatDateTime(r.created_at),
-        formatDateTime(r.first_completed_at),
-        firstGenerationText(r),
-        firstQueueText(r),
-        avgText(r)
-      ])
-    }
+    const header = columns.map((column) => column.title)
+    const body = rows.map((row, index) =>
+      columns.map((column) => column.exportValue(row, index))
+    )
     const csv = [header, ...body]
       .map((cells) => cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
       .join('\r\n')
@@ -335,6 +483,7 @@ async function exportCsv() {
     link.download = `${isProductMode.value ? '产品管理' : '任务'}导出-${dayjs().format('YYYYMMDD-HHmm')}.csv`
     link.click()
     URL.revokeObjectURL(url)
+    exportDialogVisible.value = false
     ElMessage.success(
       `已导出 ${rows.length} 条${selectedRows.value.length ? '勾选' : '筛选'}${isProductMode.value ? '产品' : '任务'}`
     )
@@ -383,13 +532,17 @@ function autoLoad() {
   if (Date.now() - lastLoadedAt > CACHE_TTL_MS) loadData()
 }
 
-onMounted(() => {
+onMounted(async () => {
   loadData()
+  await nextTick()
+  applyColumnVisibility()
 })
 
-onActivated(() => {
+onActivated(async () => {
   autoLoad()
   gridRef.value?.recalculate()
+  await nextTick()
+  applyColumnVisibility()
 })
 
 const gridOptions = reactive<VxeGridProps>({
@@ -406,7 +559,7 @@ const gridOptions = reactive<VxeGridProps>({
   columns: [
     { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
     { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-    { title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+    { field: 'image_summary', title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
     { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
     { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
     {
@@ -415,26 +568,19 @@ const gridOptions = reactive<VxeGridProps>({
       width: 96,
       slots: { default: 'status' }
     },
-    { title: '进度', width: 78, slots: { default: 'progress' } },
+    { field: 'progress_summary', title: '进度', width: 78, slots: { default: 'progress' } },
     { field: 'asin', title: '竞品ASIN', width: 118 },
     { field: 'marketplace', title: '竞品站点', width: 96 },
     { field: 'model', title: 'Ai模型', width: 150, formatter: ({ row }) => modelText(row) },
     { field: 'template_name', title: '指令模板', width: 140, showOverflow: true },
-    { title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
+    { field: 'actual_cost_summary', title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
     { field: 'image_count', title: '图片数量', width: 84 },
     { field: 'created_at', title: '首次创建时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
     { field: 'first_completed_at', title: '首次结束时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { title: '首次生成耗时', width: 110, slots: { default: 'gen' } },
-    { title: '首次排队耗时', width: 110, slots: { default: 'queue' } },
-    { title: '平均生成时间', width: 110, slots: { default: 'avg' } },
-    { title: '生成结果', width: 77, fixed: 'right', slots: { default: 'results' } },
-    {
-      title: '操作',
-      width: 68,
-      fixed: 'right',
-      showOverflow: false,
-      slots: { default: 'action' }
-    }
+    { field: 'first_gen_duration', title: '首次生成耗时', width: 110, slots: { default: 'gen' } },
+    { field: 'first_queue_duration', title: '首次排队耗时', width: 110, slots: { default: 'queue' } },
+    { field: 'avg_duration', title: '平均生成时间', width: 110, slots: { default: 'avg' } },
+    { field: 'result_summary', title: '生成结果', width: 77, fixed: 'right', slots: { default: 'results' } }
   ],
   pagerConfig: {
     pageSize: page.size,
@@ -448,20 +594,23 @@ const gridOptions = reactive<VxeGridProps>({
 const productColumns: VxeGridProps['columns'] = [
   { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
   { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-  { title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+  { field: 'image_summary', title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
   { field: 'msku', title: 'MSKU', width: 120, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
   { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
   { field: 'status', title: '当前状态', width: 96, slots: { default: 'status' } },
-  { title: '进度', width: 78, slots: { default: 'progress' } },
+  { field: 'progress_summary', title: '进度', width: 78, slots: { default: 'progress' } },
   { field: 'asin', title: '竞品ASIN', width: 118 },
   { field: 'marketplace', title: '竞品站点', width: 96 },
-  { title: '竞品资料', width: 240, slots: { default: 'product' } },
-  { title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
+  { field: 'product_summary', title: '竞品资料', width: 240, slots: { default: 'product' } },
+  { field: 'actual_cost_summary', title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
   { field: 'created_at', title: '首次创建日期', width: 120, formatter: ({ cellValue }) => formatDate(cellValue) },
   { field: 'image_count', title: '图片数量', width: 84 },
-  { title: 'A+数量', width: 80, align: 'center', formatter: () => '0' },
-  { title: '视频数量', width: 80, align: 'center', formatter: () => '0' },
-  { title: '操作', width: 110, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
+  { field: 'aplus_count', title: 'A+数量', width: 80, align: 'center', formatter: ({ row }) => String(assetCount(row, 'aplus')) },
+  { field: 'video_count', title: '视频数量', width: 80, align: 'center', formatter: ({ row }) => String(assetCount(row, 'video')) },
+  { field: 'image_result', title: '图片生成结果', width: 112, align: 'center', slots: { default: 'imageResult' } },
+  { field: 'aplus_result', title: 'A+生成结果', width: 100, align: 'center', formatter: ({ row }) => assetResultText(row, 'aplus') },
+  { field: 'video_result', title: '视频生成结果', width: 100, align: 'center', formatter: ({ row }) => assetResultText(row, 'video') },
+  { field: 'action', title: '操作', width: 110, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
 ]
 
 watch(gridHeight, (height) => {
@@ -469,8 +618,10 @@ watch(gridHeight, (height) => {
   gridRef.value?.recalculate()
 })
 
-watch(isProductMode, () => {
+watch(isProductMode, async () => {
   clearSelection()
+  await nextTick()
+  applyColumnVisibility()
   gridRef.value?.recalculate()
 })
 </script>
@@ -479,11 +630,21 @@ watch(isProductMode, () => {
   <div class="task-list">
     <el-card shadow="never" class="table-card">
       <div class="table-toolbar">
+        <el-select v-model="filters.searchField" class="search-field-filter">
+          <el-option value="asin" label="竞品ASIN" />
+          <el-option value="msku" label="MSKU" />
+          <el-option value="brand_name" label="竞品品牌" />
+          <el-option value="product_title" label="产品标题" />
+        </el-select>
+        <el-select v-model="filters.matchMode" class="match-mode-filter">
+          <el-option value="exact" label="精确" />
+          <el-option value="fuzzy" label="模糊" />
+        </el-select>
         <div class="search-box">
           <el-input
             v-model="filters.asin"
             class="asin-input"
-            placeholder="搜索 ASIN，支持批量（最多 100 个）"
+            :placeholder="searchPlaceholder"
             @keyup.enter="handleSearch"
           >
             <template #prefix>
@@ -498,7 +659,11 @@ watch(isProductMode, () => {
               >
                 <CircleClose />
               </el-icon>
-              <span class="asin-total" :class="{ danger: parsedAsins.length > 100 }">
+              <span
+                v-if="filters.searchField === 'asin' && filters.matchMode === 'exact'"
+                class="asin-total"
+                :class="{ danger: parsedAsins.length > 100 }"
+              >
                 {{ parsedAsins.length }}/100
               </span>
             </template>
@@ -531,6 +696,18 @@ watch(isProductMode, () => {
           />
         </el-select>
 
+        <el-select
+          v-if="isProductMode"
+          v-model="filters.assetType"
+          placeholder="生成内容"
+          clearable
+          class="asset-type-filter"
+        >
+          <el-option value="image" label="图片" />
+          <el-option value="aplus" label="A+" />
+          <el-option value="video" label="视频" />
+        </el-select>
+
         <el-input
           v-model="filters.brand"
           class="brand-filter"
@@ -559,15 +736,16 @@ watch(isProductMode, () => {
           />
         </div>
 
+        <el-button class="column-config-button" @click="columnConfigVisible = true">列配置</el-button>
         <el-button class="reset-button" @click="handleReset">重置</el-button>
-        <el-button class="export-button" @click="exportCsv">导出 CSV</el-button>
+        <el-button class="export-button" @click="openExportDialog">导出 CSV</el-button>
         <el-button
-          v-if="!isProductMode"
+          v-if="isProductMode"
           type="primary"
           class="create-button"
-          @click="router.push('/tasks/new')"
+          @click="router.push('/products/new')"
         >
-          新建任务
+          新建产品
         </el-button>
       </div>
 
@@ -695,6 +873,17 @@ watch(isProductMode, () => {
             </div>
           </el-popover>
         </template>
+        <template #imageResult="{ row }">
+          <el-image
+            v-if="hasRequestedAsset(row, 'image') && thumbnails[row.id]"
+            :src="thumbnails[row.id]"
+            :preview-src-list="resultThumbs[row.id] ?? [thumbnails[row.id]]"
+            fit="cover"
+            preview-teleported
+            class="product-result-thumb"
+          />
+          <span v-else>{{ hasRequestedAsset(row, 'image') ? '待生成' : '—' }}</span>
+        </template>
         <template #gen="{ row }">
           {{ firstGenerationText(row) }}
         </template>
@@ -728,6 +917,63 @@ watch(isProductMode, () => {
       </vxe-grid>
     </el-card>
 
+    <el-dialog
+      v-model="columnConfigVisible"
+      title="列配置"
+      width="440px"
+      align-center
+    >
+      <div class="column-config-tip">勾选需要展示的列，固定列为必选。</div>
+      <el-checkbox-group class="column-config-list">
+        <el-checkbox
+          v-for="column in currentColumnOptions"
+          :key="`config-${column.field}`"
+          :model-value="currentColumnVisibility[column.field] !== false"
+          :disabled="column.locked"
+          @change="setColumnVisibility(column.field, Boolean($event))"
+        >
+          {{ column.title }}
+        </el-checkbox>
+      </el-checkbox-group>
+      <template #footer>
+        <el-button @click="resetColumnVisibility">恢复默认</el-button>
+        <el-button type="primary" @click="columnConfigVisible = false">完成</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="exportDialogVisible"
+      title="自定义导出列"
+      width="520px"
+      align-center
+    >
+      <div class="column-config-head">
+        <span class="column-config-tip">
+          已勾选 {{ exportableColumnOptions.filter((column) => exportSelection[column.field] !== false).length }}
+          / {{ exportableColumnOptions.length }} 列
+        </span>
+        <el-button
+          link
+          type="primary"
+          @click="toggleAllExportColumns(exportableColumnOptions.some((column) => exportSelection[column.field] === false))"
+        >
+          {{ exportableColumnOptions.some((column) => exportSelection[column.field] === false) ? '全选' : '取消全选' }}
+        </el-button>
+      </div>
+      <el-checkbox-group class="column-config-list export-column-list">
+        <el-checkbox
+          v-for="column in exportableColumnOptions"
+          :key="`export-${column.field}`"
+          v-model="exportSelection[column.field]"
+        >
+          {{ column.title }}
+        </el-checkbox>
+      </el-checkbox-group>
+      <template #footer>
+        <el-button @click="exportDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="exportCsv">导出 CSV</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -757,6 +1003,7 @@ watch(isProductMode, () => {
 .table-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 10px;
   flex-shrink: 0;
@@ -764,7 +1011,17 @@ watch(isProductMode, () => {
 
 .search-box {
   position: relative;
-  width: min(320px, 100%);
+  width: min(280px, 100%);
+}
+
+.search-field-filter {
+  width: 110px;
+  flex-shrink: 0;
+}
+
+.match-mode-filter {
+  width: 88px;
+  flex-shrink: 0;
 }
 
 .asin-input {
@@ -813,6 +1070,11 @@ watch(isProductMode, () => {
   flex-shrink: 0;
 }
 
+.asset-type-filter {
+  width: 120px;
+  flex-shrink: 0;
+}
+
 .brand-filter,
 .creator-filter {
   width: 130px;
@@ -839,9 +1101,34 @@ watch(isProductMode, () => {
 }
 
 .reset-button,
+.column-config-button,
 .export-button,
 .create-button {
   flex-shrink: 0;
+}
+
+.column-config-tip {
+  color: #909399;
+  font-size: 12px;
+}
+
+.column-config-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.column-config-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.export-column-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .progress-done {
@@ -952,6 +1239,14 @@ watch(isProductMode, () => {
   height: 100%;
   color: #909399;
   font-size: 12px;
+}
+
+.product-result-thumb {
+  width: 56px;
+  height: 56px;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  cursor: zoom-in;
 }
 
 .thumb-cell {

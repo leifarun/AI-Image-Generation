@@ -13,7 +13,8 @@ export const TASK_STATUS_LIST: TaskStatusDef[] = [
   { value: 'succeeded', label: '运行完成', type: 'success' },
   { value: 'partial_success', label: '部分成功', type: 'warning' },
   { value: 'partial_failure', label: '部分失败', type: 'danger' },
-  { value: 'failed', label: '运行失败', type: 'danger' }
+  { value: 'failed', label: '运行失败', type: 'danger' },
+  { value: 'pending_dev', label: '待开发', type: 'info' }
 ]
 
 const STATUS_MAP = new Map(TASK_STATUS_LIST.map((s) => [s.value, s]))

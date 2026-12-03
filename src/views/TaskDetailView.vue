@@ -17,7 +17,8 @@ import {
   updateTaskSubtemplateIds,
   uploadReferenceImage,
   resolveTaskResultUrls,
-  checkMskuExists
+  checkMskuExists,
+  type AssetType
 } from '@/api/tasks'
 import {
   fetchActiveTemplates,
@@ -82,7 +83,12 @@ const { height: viewportHeight } = useWindowSize()
 const tableMaxHeight = computed(() => Math.max(360, viewportHeight.value - 240))
 
 const isAdmin = computed(() => userStore.role === 'admin')
-const isCreate = computed(() => route.name === 'task-create' || route.path === '/tasks/new')
+const isProductCreate = computed(
+  () => route.name === 'product-create' || route.path === '/products/new'
+)
+const isCreate = computed(
+  () => route.name === 'task-create' || route.path === '/tasks/new' || isProductCreate.value
+)
 const taskId = computed(() => (isCreate.value ? 'new' : String(route.params.id ?? '')))
 
 const loading = ref(false)
@@ -130,9 +136,11 @@ const createForm = reactive({
   asin: '',
   marketplace: 'US',
   selling_points: '',
+  asset_types: ['image'] as AssetType[],
   template_id: null as string | null,
   model: ''
 })
+const imageRequested = computed(() => createForm.asset_types.includes('image'))
 
 const productForm = reactive({
   asin: '',
@@ -160,6 +168,7 @@ const selectedChildren = computed(() =>
 
 const subtemplateRows = computed<SubtemplateRow[]>(() => {
   if (isCreate.value) {
+    if (!imageRequested.value) return []
     if (selectedChildren.value.length) {
       return selectedChildren.value.map((child) => ({
         key: child.id,
@@ -175,6 +184,10 @@ const subtemplateRows = computed<SubtemplateRow[]>(() => {
     }))
   }
   if (!detail.value) return []
+  const requestedTypes = detail.value.requested_asset_types?.length
+    ? detail.value.requested_asset_types
+    : (['image'] as AssetType[])
+  if (!requestedTypes.includes('image')) return []
   // 详情页展示母模板下的全部子模板，未参与本任务的子模板也保留为空行
   const parentId = detail.value.template_id
   const children = parentId
@@ -256,9 +269,11 @@ const partiallySelected = computed(
 
 const imageCount = computed(() =>
   isCreate.value
-    ? selectedChildren.value.length
-      ? selectedSubtemplateIds.value.length
-      : subtemplateRows.value.length
+    ? imageRequested.value
+      ? selectedChildren.value.length
+        ? selectedSubtemplateIds.value.length
+        : subtemplateRows.value.length
+      : 0
     : subtemplateRows.value.length
 )
 
@@ -305,6 +320,7 @@ const costEstimate = computed(() => {
 })
 
 const costText = computed(() => {
+  if (!imageRequested.value) return '当前未选择图片生成'
   if (selectedChildren.value.length && imageCount.value <= 0) return '请选择要生成的图片'
   if (imageCount.value <= 0) return '选择模板后显示'
   return formatCostRange(costEstimate.value)
@@ -882,6 +898,17 @@ function firstAverageText(row: {
   )
 }
 
+function assetTypesLabel(types: AssetType[] | undefined): string {
+  const labels: Record<AssetType, string> = {
+    image: '图片',
+    aplus: 'A+',
+    video: '视频'
+  }
+  return (types?.length ? types : (['image'] as AssetType[]))
+    .map((type) => labels[type])
+    .join(' / ')
+}
+
 async function handleDeleteTask() {
   if (!detail.value) return
   try {
@@ -910,6 +937,10 @@ async function handleDeleteTask() {
 }
 
 async function submitCreate() {
+  if (!createForm.asset_types.length) {
+    ElMessage.warning('请至少选择一种生成内容')
+    return
+  }
   if (!createForm.msku.trim()) {
     ElMessage.warning('请输入 MSKU')
     return
@@ -918,15 +949,15 @@ async function submitCreate() {
     ElMessage.warning('请输入 ASIN')
     return
   }
-  if (!createForm.template_id) {
+  if (imageRequested.value && !createForm.template_id) {
     ElMessage.warning('请选择指令模板')
     return
   }
-  if (!createForm.model) {
+  if (imageRequested.value && !createForm.model) {
     ElMessage.warning('请选择模型')
     return
   }
-  if (selectedChildren.value.length && !selectedSubtemplateIds.value.length) {
+  if (imageRequested.value && selectedChildren.value.length && !selectedSubtemplateIds.value.length) {
     ElMessage.warning('请至少勾选一张要生成的图片')
     return
   }
@@ -960,6 +991,7 @@ async function submitCreate() {
       asin: createForm.asin,
       marketplace: createForm.marketplace,
       selling_points: createForm.selling_points,
+      asset_types: createForm.asset_types,
       template_id: createForm.template_id,
       subtemplate_ids: selectedChildren.value.length ? selectedSubtemplateIds.value : [],
       subtemplate_notes: notesPayload(),
@@ -968,8 +1000,8 @@ async function submitCreate() {
       model: createForm.model,
       ...product
     })
-    ElMessage.success('任务已提交')
-    await router.replace(`/tasks/${id}`)
+    ElMessage.success(isProductCreate.value ? '产品已创建' : '任务已提交')
+    await router.replace(isProductCreate.value ? '/products' : `/tasks/${id}`)
   } catch (e) {
     const message = e instanceof Error ? e.message : '提交失败'
     if (message.includes('23505') || message.includes('idx_tasks_msku_unique')) {
@@ -1133,8 +1165,12 @@ onBeforeUnmount(() => {
     :class="{ 'detail-workspace': !isCreate }"
   >
     <div class="detail-toolbar">
-      <el-button size="small" @click="router.push('/tasks')">返回列表</el-button>
-      <span class="title">{{ isCreate ? '新建生成任务' : '任务详情' }}</span>
+      <el-button size="small" @click="router.push(isProductCreate ? '/products' : '/tasks')">
+        {{ isProductCreate ? '返回产品管理' : '返回列表' }}
+      </el-button>
+      <span class="title">
+        {{ isCreate ? (isProductCreate ? '新建产品' : '新建生成任务') : '任务详情' }}
+      </span>
       <div class="head-actions">
         <el-button
           type="primary"
@@ -1143,7 +1179,7 @@ onBeforeUnmount(() => {
           :disabled="!canSaveTask"
           @click="handlePrimaryAction"
         >
-          {{ isCreate ? '提交任务' : '保存任务' }}
+          {{ isCreate ? (isProductCreate ? '创建产品' : '提交任务') : '保存任务' }}
         </el-button>
       </div>
     </div>
@@ -1175,6 +1211,18 @@ onBeforeUnmount(() => {
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12" :md="8">
+            <el-form-item label="生成内容" required>
+              <el-checkbox-group v-model="createForm.asset_types">
+                <el-checkbox value="image">图片</el-checkbox>
+                <el-checkbox value="aplus">A+</el-checkbox>
+                <el-checkbox value="video">视频</el-checkbox>
+              </el-checkbox-group>
+              <div class="field-hint">
+                图片会正常进入生成队列；A+/视频当前先登记为待开发。
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col v-if="imageRequested" :xs="24" :sm="12" :md="8">
             <el-form-item label="指令模板" required>
               <el-select
                 v-model="createForm.template_id"
@@ -1190,7 +1238,7 @@ onBeforeUnmount(() => {
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :sm="12" :md="8">
+          <el-col v-if="imageRequested" :xs="24" :sm="12" :md="8">
             <el-form-item label="Ai模型" required>
               <el-select
                 v-model="createForm.model"
@@ -1207,7 +1255,7 @@ onBeforeUnmount(() => {
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :sm="12" :md="8">
+          <el-col v-if="imageRequested" :xs="24" :sm="12" :md="8">
             <el-form-item label="预计成本">
               <div class="cost-line">
                 <span class="cost-amount">{{ costText }}</span>
@@ -1240,6 +1288,10 @@ onBeforeUnmount(() => {
         <div class="base-info-cell">
           <span class="bi-label">MSKU</span>
           <span class="bi-value">{{ detail.msku || '—' }}</span>
+        </div>
+        <div class="base-info-cell">
+          <span class="bi-label">生成内容</span>
+          <span class="bi-value">{{ assetTypesLabel(detail.requested_asset_types) }}</span>
         </div>
         <div class="base-info-cell">
           <span class="bi-label">递交人</span>
@@ -1450,7 +1502,11 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <el-card v-if="isCreate || detail" shadow="never" class="section-card subtemplate-card">
+    <el-card
+      v-if="(!isCreate && detail) || (isCreate && imageRequested)"
+      shadow="never"
+      class="section-card subtemplate-card"
+    >
       <template #header>
         <div class="section-head">
           <span>任务清单明细</span>

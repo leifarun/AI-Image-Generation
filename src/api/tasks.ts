@@ -2,6 +2,8 @@ import { requireSupabase } from '@/api/supabase'
 import { fetchDefaultDoubaoModel } from '@/api/settings'
 import { MAX_REFERENCE_IMAGES } from '@/constants/pricing'
 
+export type AssetType = 'image' | 'aplus' | 'video'
+
 export interface TaskRow {
   id: string
   asin: string
@@ -25,6 +27,7 @@ export interface TaskRow {
   status: string
   display_status?: string
   image_count: number
+  requested_asset_types?: AssetType[]
   succeeded_count: number
   failed_count?: number
   result_models: string[] | null
@@ -89,7 +92,11 @@ export async function fetchTaskResultImages(
 export interface TaskListQuery {
   page: number
   pageSize: number
+  assetType?: AssetType
   asins?: string[]
+  keyword?: string
+  keywordField?: 'asin' | 'msku' | 'brand_name' | 'product_title'
+  keywordMode?: 'exact' | 'fuzzy'
   status?: string
   statuses?: string[]
   marketplace?: string
@@ -118,6 +125,15 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
     .range(from, to)
 
   if (query.asins?.length) builder = builder.in('asin', query.asins)
+  if (query.keyword) {
+    const field = query.keywordField ?? 'asin'
+    if (query.keywordMode === 'fuzzy') {
+      builder = builder.ilike(field, `%${query.keyword}%`)
+    } else {
+      builder = builder.eq(field, query.keyword)
+    }
+  }
+  if (query.assetType) builder = builder.contains('requested_asset_types', [query.assetType])
   if (query.status) builder = builder.eq('display_status', query.status)
   if (query.statuses?.length) builder = builder.in('display_status', query.statuses)
   if (query.marketplace) builder = builder.eq('marketplace', query.marketplace)
@@ -141,6 +157,7 @@ export interface CreateTaskInput {
   msku: string
   marketplace: string
   selling_points: string
+  asset_types?: AssetType[]
   template_id: string | null
   subtemplate_ids?: string[]
   subtemplate_notes?: Record<string, string>
@@ -156,6 +173,8 @@ export interface CreateTaskInput {
 /** 新建任务：初始状态 pending_fetch，提交人自动取当前登录用户；image_count 由模板决定 */
 export async function createTask(input: CreateTaskInput): Promise<string> {
   const supabase = requireSupabase()
+  const assetTypes = [...new Set(input.asset_types?.length ? input.asset_types : ['image'])]
+  const imageRequested = assetTypes.includes('image')
   const productTitle = input.product_title?.trim() ?? ''
   const brandName = input.brand_name?.trim() ?? ''
   const productBullets = (input.product_bullets ?? []).map((item) => item.trim()).filter(Boolean)
@@ -168,10 +187,10 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
   )
 
   // 先取模板的 image_count
-  let imageCount = 1
-  if (input.subtemplate_ids?.length) {
+  let imageCount = imageRequested ? 1 : 0
+  if (imageRequested && input.subtemplate_ids?.length) {
     imageCount = input.subtemplate_ids.length
-  } else if (input.template_id) {
+  } else if (imageRequested && input.template_id) {
     const { data: tpl } = await supabase
       .from('sop_templates')
       .select('image_count')
@@ -190,6 +209,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
       selling_points: input.selling_points.trim(),
       template_id: input.template_id,
       model,
+      requested_asset_types: assetTypes,
       image_count: imageCount,
       subtemplate_ids: input.subtemplate_ids ?? [],
       subtemplate_notes: input.subtemplate_notes ?? {},
@@ -199,7 +219,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
       brand_name: brandName || null,
       product_bullets: productBullets.length ? productBullets : null,
       product_images: productImages.length ? productImages : null,
-      status: hasManualProductData ? 'queued' : 'pending_fetch',
+      status: imageRequested && hasManualProductData ? 'queued' : 'pending_fetch',
       fetch_mode: hasManualProductData ? 'manual' : 'auto'
     })
     .select('id')
@@ -207,9 +227,11 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
   if (error) throw new Error(error.message)
 
   // 提交后立即触发一次任务处理器（让任务尽快进入队列处理）
-  void supabase.functions.invoke('process-task').catch(() => {
-    // 触发失败不影响任务创建（cron 定时任务也会兜底处理）
-  })
+  if (imageRequested) {
+    void supabase.functions.invoke('process-task').catch(() => {
+      // 触发失败不影响任务创建（cron 定时任务也会兜底处理）
+    })
+  }
 
   return data.id
 }
