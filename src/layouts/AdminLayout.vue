@@ -1,68 +1,125 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useUserStore } from '@/stores/user'
 import { ElMessageBox } from 'element-plus'
+import { Collection, MagicStick, Setting, User } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
 
-interface MenuEntry {
+interface MenuItem {
   key: string
   title: string
   path?: string
   disabled?: boolean
+}
+
+interface MenuGroup {
+  title?: string
+  children: MenuItem[]
+}
+
+interface RailEntry {
+  key: string
+  title: string
+  path?: string
+  icon: Component
   adminOnly?: boolean
-  children?: MenuEntry[]
+  groups?: MenuGroup[]
 }
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const menuDefinitions: MenuEntry[] = [
+const railDefinitions: RailEntry[] = [
   {
     key: 'tasks',
     title: '生成任务',
-    children: [
-      { key: 'task-patrol', title: '全局巡检台', disabled: true },
-      { key: 'products', title: '产品管理', path: '/products' },
-      { key: 'task-image', title: '图片', path: '/tasks' },
-      { key: 'task-aplus', title: 'A+', disabled: true },
-      { key: 'task-video', title: '视频', disabled: true }
+    icon: MagicStick,
+    groups: [
+      {
+        title: '任务',
+        children: [{ key: 'task-patrol', title: '全局巡检台', disabled: true }]
+      },
+      {
+        title: '产品',
+        children: [{ key: 'products', title: '产品管理', path: '/products' }]
+      },
+      {
+        title: '生成内容',
+        children: [
+          { key: 'task-image', title: '图片', path: '/tasks' },
+          { key: 'task-aplus', title: 'A+', disabled: true },
+          { key: 'task-video', title: '视频', disabled: true }
+        ]
+      }
     ]
   },
   {
     key: 'sop-templates',
     title: '指令模板',
+    icon: Collection,
     adminOnly: true,
-    children: [
-      { key: 'sop-image', title: '图片', path: '/sop-templates' },
-      { key: 'sop-aplus', title: 'A+', disabled: true },
-      { key: 'sop-video', title: '视频', disabled: true }
+    groups: [
+      {
+        title: '模板',
+        children: [
+          { key: 'sop-image', title: '图片', path: '/sop-templates' },
+          { key: 'sop-aplus', title: 'A+', disabled: true },
+          { key: 'sop-video', title: '视频', disabled: true }
+        ]
+      }
     ]
   },
-  { key: 'staff', title: '员工账号', path: '/settings/staff', adminOnly: true },
+  {
+    key: 'staff',
+    title: '员工账号',
+    path: '/settings/staff',
+    icon: User,
+    adminOnly: true
+  },
   {
     key: 'settings',
     title: '系统设置',
+    icon: Setting,
     adminOnly: true,
-    children: [
-      { key: 'setting-image', title: '图片', path: '/settings/general' },
-      { key: 'setting-aplus', title: 'A+', disabled: true },
-      { key: 'setting-video', title: '视频', disabled: true }
+    groups: [
+      {
+        title: '设置',
+        children: [
+          { key: 'setting-image', title: '图片', path: '/settings/general' },
+          { key: 'setting-aplus', title: 'A+', disabled: true },
+          { key: 'setting-video', title: '视频', disabled: true }
+        ]
+      }
     ]
   }
 ]
 
-const menus = computed(() =>
-  userStore.role === 'admin'
-    ? menuDefinitions
-    : menuDefinitions.filter((item) => !item.adminOnly)
-)
+function railKeyForPath(path: string): string {
+  if (path.startsWith('/products') || path.startsWith('/tasks')) return 'tasks'
+  if (path.startsWith('/sop-templates')) return 'sop-templates'
+  if (path.startsWith('/settings/staff')) return 'staff'
+  if (path.startsWith('/settings')) return 'settings'
+  return 'tasks'
+}
 
-const activeMenu = computed(() => {
-  if (route.path.startsWith('/tasks')) return '/tasks'
-  if (route.path.startsWith('/products')) return '/products'
-  return route.path
-})
+const rails = computed(() =>
+  userStore.role === 'admin'
+    ? railDefinitions
+    : railDefinitions.filter((item) => !item.adminOnly)
+)
+const activeRailKey = ref(railKeyForPath(route.path))
+const activeRail = computed(
+  () => rails.value.find((item) => item.key === activeRailKey.value) ?? rails.value[0]
+)
+const activeGroups = computed(() => activeRail.value?.groups ?? [])
+
+watch(
+  () => route.path,
+  (path) => {
+    activeRailKey.value = railKeyForPath(path)
+  }
+)
 
 const breadcrumb = computed(() => (route.meta.title as string) ?? '')
 const isTaskWorkspaceRoute = computed(
@@ -75,6 +132,23 @@ const isDataListRoute = computed(
   () => route.name === 'task-list' || route.name === 'product-list'
 )
 
+function selectRail(item: RailEntry) {
+  activeRailKey.value = item.key
+  if (item.path) router.push(item.path)
+}
+
+function selectMenuItem(item: MenuItem) {
+  if (item.disabled || !item.path) return
+  router.push(item.path)
+}
+
+function isActiveMenuItem(item: MenuItem): boolean {
+  if (!item.path) return false
+  if (item.path === '/products') return route.path.startsWith('/products')
+  if (item.path === '/tasks') return route.path.startsWith('/tasks')
+  return route.path === item.path
+}
+
 async function handleCommand(command: string) {
   if (command === 'logout') {
     await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
@@ -86,36 +160,44 @@ async function handleCommand(command: string) {
 
 <template>
   <div class="admin-layout">
-    <aside class="sidebar">
-      <div class="logo">
+    <aside class="sidebar-rail">
+      <div class="rail-logo">
         <span class="logo-badge">AI</span>
-        <span class="logo-text">AI 图片工场</span>
       </div>
-      <el-menu
-        :default-active="activeMenu"
-        router
-        background-color="#1f2d3d"
-        text-color="#bfcbd9"
-        active-text-color="#ffffff"
-        class="sidebar-menu"
-      >
-        <template v-for="item in menus" :key="item.key">
-          <el-sub-menu v-if="item.children" :index="item.key">
-            <template #title>{{ item.title }}</template>
-            <el-menu-item
-              v-for="child in item.children"
-              :key="child.key"
-              :index="child.path ?? child.key"
-              :disabled="child.disabled"
-            >
-              {{ child.title }}
-            </el-menu-item>
-          </el-sub-menu>
-          <el-menu-item v-else :index="item.path ?? item.key" :disabled="item.disabled">
+      <nav class="rail-nav">
+        <button
+          v-for="item in rails"
+          :key="item.key"
+          class="rail-item"
+          :class="{ 'is-active': activeRail?.key === item.key }"
+          @click="selectRail(item)"
+        >
+          <el-icon class="rail-icon"><component :is="item.icon" /></el-icon>
+          <span class="rail-label">{{ item.title }}</span>
+        </button>
+      </nav>
+    </aside>
+
+    <aside v-if="activeRail?.groups?.length" class="submenu-panel">
+      <div class="submenu-title">{{ activeRail.title }}</div>
+      <div class="submenu-scroll">
+        <section v-for="group in activeGroups" :key="group.title ?? group.children[0]?.key">
+          <div v-if="group.title" class="submenu-section-title">{{ group.title }}</div>
+          <button
+            v-for="item in group.children"
+            :key="item.key"
+            class="submenu-item"
+            :class="{
+              'is-active': isActiveMenuItem(item),
+              'is-disabled': item.disabled
+            }"
+            :disabled="item.disabled"
+            @click="selectMenuItem(item)"
+          >
             {{ item.title }}
-          </el-menu-item>
-        </template>
-      </el-menu>
+          </button>
+        </section>
+      </div>
     </aside>
 
     <div class="main-area">
@@ -164,46 +246,135 @@ async function handleCommand(command: string) {
   height: 100vh;
 }
 
-.sidebar {
-  width: 200px;
+.sidebar-rail {
+  width: 56px;
   flex-shrink: 0;
-  background-color: #1f2d3d;
   display: flex;
   flex-direction: column;
+  background: #303740;
+  color: #c9d1dc;
+}
 
-  .logo {
-    height: 48px;
+.rail-logo {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+  .logo-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: #1467e8;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    justify-content: center;
+  }
+}
 
-    .logo-badge {
-      width: 26px;
-      height: 26px;
-      border-radius: 6px;
-      background: var(--brand-color);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
+.rail-nav {
+  flex: 1;
+  overflow-y: auto;
+}
 
-    .logo-text {
-      color: #fff;
-      font-size: 14px;
-      font-weight: 500;
-    }
+.rail-item {
+  width: 56px;
+  height: 62px;
+  border: 0;
+  background: transparent;
+  color: #bfc8d4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: #fff;
   }
 
-  .sidebar-menu {
-    border-right: none;
-    flex: 1;
-    overflow-y: auto;
-    font-size: 13px;
+  &.is-active {
+    background: #4a525c;
+    color: #fff;
+  }
+}
+
+.rail-icon {
+  font-size: 18px;
+}
+
+.rail-label {
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.submenu-panel {
+  width: 184px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-right: 1px solid #e5e9ef;
+  box-shadow: 2px 0 8px rgba(19, 31, 48, 0.04);
+}
+
+.submenu-title {
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  background: #f3f5f8;
+  color: #3c4653;
+  font-size: 14px;
+  border-bottom: 1px solid #edf0f3;
+}
+
+.submenu-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0 16px;
+}
+
+.submenu-section-title {
+  padding: 14px 20px 8px;
+  color: #a3acb8;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.submenu-item {
+  width: 100%;
+  height: 38px;
+  padding: 0 20px;
+  border: 0;
+  background: transparent;
+  color: #38424f;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: #f4f8fe;
+    color: #1467e8;
+  }
+
+  &.is-active {
+    background: #e8f2ff;
+    color: #1467e8;
+  }
+
+  &.is-disabled {
+    color: #b8c0ca;
+    background: transparent;
+    cursor: not-allowed;
   }
 }
 
