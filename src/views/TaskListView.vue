@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleClose, Search } from '@element-plus/icons-vue'
+import { CircleClose, DocumentCopy, Download, Plus, Search, Setting } from '@element-plus/icons-vue'
 import type { VxeGridProps, VxeGridInstance } from 'vxe-table'
-import { useWindowSize } from '@vueuse/core'
 import dayjs from 'dayjs'
 import {
   fetchTasks,
@@ -38,15 +37,16 @@ const route = useRoute()
 const isAdmin = computed(() => userStore.role === 'admin')
 const isProductMode = computed(() => route.name === 'product-list')
 const gridRef = ref<VxeGridInstance>()
-const { width: viewportWidth, height: viewportHeight } = useWindowSize()
-const gridHeight = computed(() =>
-  Math.max(360, viewportHeight.value - (viewportWidth.value < 1100 ? 330 : 220))
-)
+const tableCardRef = ref<{ $el: HTMLElement } | null>(null)
+const tableToolbarRef = ref<HTMLElement>()
+const gridHeight = ref(600)
+let layoutObserver: ResizeObserver | null = null
 
 const filters = reactive({
-  asin: '',
-  searchField: 'asin' as 'asin' | 'msku' | 'brand_name' | 'product_title',
-  matchMode: 'exact' as 'exact' | 'fuzzy',
+  keyword: '',
+  searchField: 'msku' as 'asin' | 'msku' | 'brand_name' | 'product_title',
+  matchMode: 'fuzzy' as 'exact' | 'fuzzy',
+  batchMskus: [] as string[],
   status: '',
   marketplace: '',
   brand: '',
@@ -55,18 +55,7 @@ const filters = reactive({
   dateRange: [] as string[]
 })
 
-const parsedAsins = computed(() =>
-  [...new Set(
-    filters.asin
-      .split(/[\s,，;；]+/)
-      .map((item) => item.trim().toUpperCase())
-      .filter(Boolean)
-  )]
-)
 const searchPlaceholder = computed(() => {
-  if (filters.searchField === 'asin' && filters.matchMode === 'exact') {
-    return '搜索 ASIN，支持批量（最多 100 个）'
-  }
   const labels = {
     asin: '竞品ASIN',
     msku: 'MSKU',
@@ -88,19 +77,31 @@ let lastLoadedAt = 0
 const CACHE_TTL_MS = 30_000
 const columnConfigVisible = ref(false)
 const exportDialogVisible = ref(false)
+const batchSearchVisible = ref(false)
+const batchSearchText = ref('')
 const taskColumnVisibility = reactive<Record<string, boolean>>({})
 const productColumnVisibility = reactive<Record<string, boolean>>({})
 const exportSelection = reactive<Record<string, boolean>>({})
+const templateName = ref('')
+const columnTemplates = reactive<Record<'task' | 'product', ColumnTemplate[]>>({
+  task: [],
+  product: []
+})
+const freezeSettings = reactive<
+  Record<'task' | 'product', { leftFrozen: number; rightFrozen: number }>
+>({
+  task: { leftFrozen: 2, rightFrozen: 1 },
+  product: { leftFrozen: 2, rightFrozen: 1 }
+})
 
 async function loadData() {
   loading.value = true
   try {
-    const batchAsinSearch = filters.searchField === 'asin' && filters.matchMode === 'exact'
     const result = await fetchTasks({
       page: page.current,
       pageSize: page.size,
-      asins: batchAsinSearch && parsedAsins.value.length ? parsedAsins.value : undefined,
-      keyword: filters.asin.trim() && !batchAsinSearch ? filters.asin.trim() : undefined,
+      mskus: isProductMode.value && filters.batchMskus.length ? filters.batchMskus : undefined,
+      keyword: filters.keyword.trim() || undefined,
       keywordField: filters.searchField,
       keywordMode: filters.matchMode,
       status: filters.status || undefined,
@@ -212,12 +213,11 @@ function orderedGeneratedImagePaths(
 }
 
 function taskQuery(pageNumber: number, pageSize: number) {
-  const batchAsinSearch = filters.searchField === 'asin' && filters.matchMode === 'exact'
   return {
     page: pageNumber,
     pageSize,
-    asins: batchAsinSearch && parsedAsins.value.length ? parsedAsins.value : undefined,
-    keyword: filters.asin.trim() && !batchAsinSearch ? filters.asin.trim() : undefined,
+    mskus: isProductMode.value && filters.batchMskus.length ? filters.batchMskus : undefined,
+    keyword: filters.keyword.trim() || undefined,
     keywordField: filters.searchField,
     keywordMode: filters.matchMode,
     status: filters.status || undefined,
@@ -254,19 +254,43 @@ function handleSelectionChange({ records }: { records: TaskRow[] }) {
 }
 
 function handleSearch() {
-  if (filters.searchField === 'asin' && filters.matchMode === 'exact' && parsedAsins.value.length > 100) {
-    ElMessage.warning(`最多查询 100 个 ASIN，当前识别到 ${parsedAsins.value.length} 个`)
-    return
-  }
+  filters.batchMskus = []
   page.current = 1
   clearSelection()
   loadData()
 }
 
+function openBatchSearch() {
+  batchSearchText.value = filters.batchMskus.join('\n')
+  batchSearchVisible.value = true
+}
+
+function submitBatchSearch() {
+  const mskus = [
+    ...new Set(
+      batchSearchText.value
+        .split(/[\s,，;；]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+    )
+  ]
+  if (mskus.length > 1000) {
+    ElMessage.warning(`批量搜索最多 1000 条，当前识别到 ${mskus.length} 条`)
+    return
+  }
+  filters.batchMskus = mskus
+  filters.keyword = ''
+  page.current = 1
+  clearSelection()
+  batchSearchVisible.value = false
+  loadData()
+}
+
 function handleReset() {
-  filters.asin = ''
-  filters.searchField = 'asin'
-  filters.matchMode = 'exact'
+  filters.keyword = ''
+  filters.searchField = 'msku'
+  filters.matchMode = 'fuzzy'
+  filters.batchMskus = []
   filters.status = ''
   filters.marketplace = ''
   filters.brand = ''
@@ -339,6 +363,13 @@ interface ListColumnOption {
   exportValue: (row: TaskRow, index: number) => string | number
 }
 
+interface ColumnTemplate {
+  name: string
+  visibility: Record<string, boolean>
+  leftFrozen: number
+  rightFrozen: number
+}
+
 const taskColumnOptions: ListColumnOption[] = [
   { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
   { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
@@ -385,6 +416,12 @@ const currentColumnOptions = computed(() =>
 const currentColumnVisibility = computed(() =>
   isProductMode.value ? productColumnVisibility : taskColumnVisibility
 )
+const currentTemplates = computed(() =>
+  isProductMode.value ? columnTemplates.product : columnTemplates.task
+)
+const currentFreezeSettings = computed(() =>
+  isProductMode.value ? freezeSettings.product : freezeSettings.task
+)
 const exportableColumnOptions = computed(() =>
   currentColumnOptions.value.filter((column) => column.exportable !== false)
 )
@@ -403,6 +440,19 @@ function loadColumnPreferences() {
     for (const option of options) {
       target[option.field] = stored[option.field] ?? true
     }
+    try {
+      const templates = JSON.parse(localStorage.getItem(`column-templates:${mode}`) ?? '[]')
+      columnTemplates[mode] = Array.isArray(templates) ? templates : []
+    } catch {
+      columnTemplates[mode] = []
+    }
+    try {
+      const frozen = JSON.parse(localStorage.getItem(`column-freeze:${mode}`) ?? '{}')
+      freezeSettings[mode].leftFrozen = Number(frozen.leftFrozen ?? 2)
+      freezeSettings[mode].rightFrozen = Number(frozen.rightFrozen ?? 1)
+    } catch {
+      freezeSettings[mode] = { leftFrozen: 2, rightFrozen: 1 }
+    }
   }
 }
 
@@ -411,6 +461,10 @@ function saveColumnPreferences() {
   localStorage.setItem(
     `column-config:${mode}`,
     JSON.stringify(currentColumnVisibility.value)
+  )
+  localStorage.setItem(
+    `column-freeze:${mode}`,
+    JSON.stringify(freezeSettings[mode])
   )
 }
 
@@ -422,6 +476,33 @@ function applyColumnVisibility() {
       void gridRef.value?.showColumn(option.field)
     }
   }
+  applyColumnFreeze()
+}
+
+function applyColumnFreeze() {
+  const mode = isProductMode.value ? 'product' : 'task'
+  const fields = currentColumnOptions.value
+    .filter((option) => currentColumnVisibility.value[option.field] !== false)
+    .map((option) => option.field)
+  const leftFrozen = Math.max(0, Math.min(freezeSettings[mode].leftFrozen, fields.length))
+  const rightFrozen = Math.max(
+    0,
+    Math.min(freezeSettings[mode].rightFrozen, Math.max(0, fields.length - leftFrozen))
+  )
+  fields.forEach((field, index) => {
+    const fixed =
+      index < leftFrozen
+        ? 'left'
+        : index >= fields.length - rightFrozen
+          ? 'right'
+          : ''
+    void gridRef.value?.setColumnFixed(field, fixed)
+  })
+}
+
+function updateFreezeSettings() {
+  applyColumnFreeze()
+  saveColumnPreferences()
 }
 
 function setColumnVisibility(field: string, visible: boolean) {
@@ -431,6 +512,7 @@ function setColumnVisibility(field: string, visible: boolean) {
   } else {
     void gridRef.value?.hideColumn(field)
   }
+  applyColumnFreeze()
   saveColumnPreferences()
 }
 
@@ -439,7 +521,47 @@ function resetColumnVisibility() {
     currentColumnVisibility.value[option.field] = true
     void gridRef.value?.showColumn(option.field)
   }
+  const mode = isProductMode.value ? 'product' : 'task'
+  freezeSettings[mode].leftFrozen = 2
+  freezeSettings[mode].rightFrozen = 1
+  applyColumnFreeze()
   saveColumnPreferences()
+}
+
+function saveColumnTemplate() {
+  const name = templateName.value.trim()
+  if (!name) {
+    ElMessage.warning('请输入模板名称')
+    return
+  }
+  const mode = isProductMode.value ? 'product' : 'task'
+  const template: ColumnTemplate = {
+    name,
+    visibility: { ...currentColumnVisibility.value },
+    leftFrozen: freezeSettings[mode].leftFrozen,
+    rightFrozen: freezeSettings[mode].rightFrozen
+  }
+  const index = columnTemplates[mode].findIndex((item) => item.name === name)
+  if (index >= 0) columnTemplates[mode][index] = template
+  else columnTemplates[mode].push(template)
+  localStorage.setItem(`column-templates:${mode}`, JSON.stringify(columnTemplates[mode]))
+  templateName.value = ''
+  ElMessage.success('列配置模板已保存')
+}
+
+function applyColumnTemplate(template: ColumnTemplate) {
+  const mode = isProductMode.value ? 'product' : 'task'
+  Object.assign(currentColumnVisibility.value, template.visibility)
+  freezeSettings[mode].leftFrozen = template.leftFrozen
+  freezeSettings[mode].rightFrozen = template.rightFrozen
+  applyColumnVisibility()
+  saveColumnPreferences()
+}
+
+function deleteColumnTemplate(template: ColumnTemplate) {
+  const mode = isProductMode.value ? 'product' : 'task'
+  columnTemplates[mode] = columnTemplates[mode].filter((item) => item.name !== template.name)
+  localStorage.setItem(`column-templates:${mode}`, JSON.stringify(columnTemplates[mode]))
 }
 
 function openExportDialog() {
@@ -532,10 +654,30 @@ function autoLoad() {
   if (Date.now() - lastLoadedAt > CACHE_TTL_MS) loadData()
 }
 
+function updateGridHeight() {
+  const root = tableCardRef.value?.$el
+  const toolbar = tableToolbarRef.value
+  if (!root || !toolbar) return
+  const body = root.querySelector('.el-card__body') as HTMLElement | null
+  if (!body) return
+  const available = body.clientHeight - toolbar.getBoundingClientRect().height - 10
+  gridHeight.value = Math.max(320, Math.round(available))
+}
+
+function setupLayoutObserver() {
+  const root = tableCardRef.value?.$el
+  if (!root || layoutObserver) return
+  layoutObserver = new ResizeObserver(updateGridHeight)
+  layoutObserver.observe(root)
+  if (tableToolbarRef.value) layoutObserver.observe(tableToolbarRef.value)
+  updateGridHeight()
+}
+
 onMounted(async () => {
   loadData()
   await nextTick()
   applyColumnVisibility()
+  setupLayoutObserver()
 })
 
 onActivated(async () => {
@@ -543,6 +685,13 @@ onActivated(async () => {
   gridRef.value?.recalculate()
   await nextTick()
   applyColumnVisibility()
+  setupLayoutObserver()
+  updateGridHeight()
+})
+
+onBeforeUnmount(() => {
+  layoutObserver?.disconnect()
+  layoutObserver = null
 })
 
 const gridOptions = reactive<VxeGridProps>({
@@ -628,8 +777,17 @@ watch(isProductMode, async () => {
 
 <template>
   <div class="task-list">
-    <el-card shadow="never" class="table-card">
-      <div class="table-toolbar">
+    <el-card ref="tableCardRef" shadow="never" class="table-card">
+      <div ref="tableToolbarRef" class="table-toolbar">
+        <el-button
+          v-if="isProductMode"
+          type="primary"
+          class="add-product-button"
+          :icon="Plus"
+          @click="router.push('/products/new')"
+        >
+          添加产品
+        </el-button>
         <el-select v-model="filters.searchField" class="search-field-filter">
           <el-option value="asin" label="竞品ASIN" />
           <el-option value="msku" label="MSKU" />
@@ -640,34 +798,40 @@ watch(isProductMode, async () => {
           <el-option value="exact" label="精确" />
           <el-option value="fuzzy" label="模糊" />
         </el-select>
-        <div class="search-box">
-          <el-input
-            v-model="filters.asin"
-            class="asin-input"
-            :placeholder="searchPlaceholder"
-            @keyup.enter="handleSearch"
-          >
-            <template #prefix>
-              <el-icon class="search-icon" @click="handleSearch"><Search /></el-icon>
-            </template>
-            <template #suffix>
-              <el-icon
-                v-if="filters.asin"
-                class="clear-icon"
-                title="清空"
-                @click.stop="filters.asin = ''"
-              >
-                <CircleClose />
-              </el-icon>
-              <span
-                v-if="filters.searchField === 'asin' && filters.matchMode === 'exact'"
-                class="asin-total"
-                :class="{ danger: parsedAsins.length > 100 }"
-              >
-                {{ parsedAsins.length }}/100
-              </span>
-            </template>
-          </el-input>
+        <div class="search-with-batch">
+          <div class="search-box">
+            <el-input
+              v-model="filters.keyword"
+              class="asin-input"
+              :placeholder="searchPlaceholder"
+              @keyup.enter="handleSearch"
+            >
+              <template #suffix>
+                <el-icon
+                  v-if="filters.keyword"
+                  class="clear-icon"
+                  title="清空"
+                  @click.stop="filters.keyword = ''"
+                >
+                  <CircleClose />
+                </el-icon>
+                <el-button
+                  class="search-submit-button"
+                  link
+                  :icon="Search"
+                  title="搜索"
+                  @click="handleSearch"
+                />
+              </template>
+            </el-input>
+          </div>
+          <el-tooltip v-if="isProductMode" content="批量搜索（最多 1000 条 MSKU）">
+            <el-button
+              class="batch-search-button"
+              :icon="DocumentCopy"
+              @click="openBatchSearch"
+            />
+          </el-tooltip>
         </div>
 
         <div class="status-wrap">
@@ -709,6 +873,7 @@ watch(isProductMode, async () => {
         </el-select>
 
         <el-input
+          v-if="!isProductMode"
           v-model="filters.brand"
           class="brand-filter"
           placeholder="竞品品牌"
@@ -729,24 +894,32 @@ watch(isProductMode, async () => {
             v-model="filters.dateRange"
             type="daterange"
             range-separator="至"
-            start-placeholder="开始日期"
+            :start-placeholder="isProductMode ? '首次创建时间' : '开始日期'"
             end-placeholder="结束日期"
             value-format="YYYY-MM-DD"
             class="date-filter"
           />
         </div>
 
-        <el-button class="column-config-button" @click="columnConfigVisible = true">列配置</el-button>
         <el-button class="reset-button" @click="handleReset">重置</el-button>
-        <el-button class="export-button" @click="openExportDialog">导出 CSV</el-button>
-        <el-button
-          v-if="isProductMode"
-          type="primary"
-          class="create-button"
-          @click="router.push('/products/new')"
-        >
-          新建产品
-        </el-button>
+        <div class="toolbar-actions">
+          <el-tooltip content="列配置">
+            <el-button
+              circle
+              class="column-config-button"
+              :icon="Setting"
+              @click="columnConfigVisible = true"
+            />
+          </el-tooltip>
+          <el-tooltip content="自定义导出">
+            <el-button
+              circle
+              class="export-button"
+              :icon="Download"
+              @click="openExportDialog"
+            />
+          </el-tooltip>
+        </div>
       </div>
 
       <vxe-grid
@@ -910,7 +1083,7 @@ watch(isProductMode, async () => {
         </template>
         <template #empty>
           <el-empty
-            :description="isProductMode ? '暂无产品记录' : '暂无任务，点击左上方「新建任务」开始'"
+            :description="isProductMode ? '暂无产品记录' : '暂无图片生成任务'"
             :image-size="72"
           />
         </template>
@@ -920,10 +1093,51 @@ watch(isProductMode, async () => {
     <el-dialog
       v-model="columnConfigVisible"
       title="列配置"
-      width="440px"
+      width="560px"
       align-center
     >
       <div class="column-config-tip">勾选需要展示的列，固定列为必选。</div>
+      <div class="column-template-row">
+        <el-input
+          v-model="templateName"
+          placeholder="输入模板名称，例如：日常运营"
+          clearable
+        />
+        <el-button type="primary" plain @click="saveColumnTemplate">保存为模板</el-button>
+      </div>
+      <div v-if="currentTemplates.length" class="saved-template-row">
+        <span class="column-config-tip">我的模板：</span>
+        <el-tag
+          v-for="template in currentTemplates"
+          :key="template.name"
+          effect="plain"
+          closable
+          class="column-template-tag"
+          @click="applyColumnTemplate(template)"
+          @close.stop="deleteColumnTemplate(template)"
+        >
+          {{ template.name }}
+        </el-tag>
+      </div>
+      <div class="freeze-settings">
+        <span class="column-config-tip">冻结列：</span>
+        <span>左侧</span>
+        <el-input-number
+          v-model="currentFreezeSettings.leftFrozen"
+          :min="0"
+          :max="8"
+          size="small"
+          @change="updateFreezeSettings"
+        />
+        <span>右侧</span>
+        <el-input-number
+          v-model="currentFreezeSettings.rightFrozen"
+          :min="0"
+          :max="8"
+          size="small"
+          @change="updateFreezeSettings"
+        />
+      </div>
       <el-checkbox-group class="column-config-list">
         <el-checkbox
           v-for="column in currentColumnOptions"
@@ -938,6 +1152,28 @@ watch(isProductMode, async () => {
       <template #footer>
         <el-button @click="resetColumnVisibility">恢复默认</el-button>
         <el-button type="primary" @click="columnConfigVisible = false">完成</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="batchSearchVisible"
+      title="批量搜索 MSKU"
+      width="560px"
+      align-center
+    >
+      <div class="column-config-tip">
+        每行一个 MSKU，也支持逗号、空格分隔；一次最多 1000 条。
+      </div>
+      <el-input
+        v-model="batchSearchText"
+        type="textarea"
+        :rows="11"
+        placeholder="MSKU-001&#10;MSKU-002&#10;MSKU-003"
+        class="batch-search-textarea"
+      />
+      <template #footer>
+        <el-button @click="batchSearchVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitBatchSearch">批量搜索</el-button>
       </template>
     </el-dialog>
 
@@ -1012,6 +1248,23 @@ watch(isProductMode, async () => {
 .search-box {
   position: relative;
   width: min(280px, 100%);
+}
+
+.search-with-batch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.search-submit-button {
+  margin-left: 2px;
+}
+
+.batch-search-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
 }
 
 .search-field-filter {
@@ -1101,10 +1354,26 @@ watch(isProductMode, async () => {
 }
 
 .reset-button,
+.add-product-button,
 .column-config-button,
 .export-button,
 .create-button {
   flex-shrink: 0;
+}
+
+.add-product-button {
+  margin-right: 2px;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.toolbar-actions .el-button {
+  margin-left: 0;
 }
 
 .column-config-tip {
@@ -1129,6 +1398,30 @@ watch(isProductMode, async () => {
 
 .export-column-list {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.column-template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.saved-template-row,
+.freeze-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.column-template-tag {
+  cursor: pointer;
+}
+
+.batch-search-textarea {
+  margin-top: 10px;
 }
 
 .progress-done {

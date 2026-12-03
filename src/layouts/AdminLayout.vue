@@ -71,6 +71,9 @@ const isTaskWorkspaceRoute = computed(
     route.name === 'task-detail' ||
     route.name === 'product-create'
 )
+const isDataListRoute = computed(
+  () => route.name === 'task-list' || route.name === 'product-list'
+)
 
 async function handleCommand(command: string) {
   if (command === 'logout') {
@@ -138,7 +141,13 @@ async function handleCommand(command: string) {
         </div>
       </header>
 
-      <main class="content" :class="{ 'content--task-workspace': isTaskWorkspaceRoute }">
+      <main
+        class="content"
+        :class="{
+          'content--task-workspace': isTaskWorkspaceRoute,
+          'content--data-list': isDataListRoute
+        }"
+      >
         <router-view v-slot="{ Component }">
           <keep-alive include="TaskListView">
             <component :is="Component" />
@@ -247,5 +256,9 @@ async function handleCommand(command: string) {
 
 .content--task-workspace {
   padding-top: 0;
+}
+
+.content--data-list {
+  padding: 0;
 }
 </style>

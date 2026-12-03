@@ -94,6 +94,7 @@ export interface TaskListQuery {
   pageSize: number
   assetType?: AssetType
   asins?: string[]
+  mskus?: string[]
   keyword?: string
   keywordField?: 'asin' | 'msku' | 'brand_name' | 'product_title'
   keywordMode?: 'exact' | 'fuzzy'
@@ -125,6 +126,7 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
     .range(from, to)
 
   if (query.asins?.length) builder = builder.in('asin', query.asins)
+  if (query.mskus?.length) builder = builder.in('msku', query.mskus)
   if (query.keyword) {
     const field = query.keywordField ?? 'asin'
     if (query.keywordMode === 'fuzzy') {
