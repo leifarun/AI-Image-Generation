@@ -110,6 +110,7 @@ const rails = computed(() =>
     : railDefinitions.filter((item) => !item.adminOnly)
 )
 const activeRailKey = ref(railKeyForPath(route.path))
+const isSubmenuOpen = ref(false)
 const activeRail = computed(
   () => rails.value.find((item) => item.key === activeRailKey.value) ?? rails.value[0]
 )
@@ -119,6 +120,7 @@ watch(
   () => route.path,
   (path) => {
     activeRailKey.value = railKeyForPath(path)
+    isSubmenuOpen.value = false
   }
 )
 
@@ -134,12 +136,21 @@ const isDataListRoute = computed(
 )
 
 function selectRail(item: RailEntry) {
+  if (activeRailKey.value === item.key && item.groups?.length) {
+    isSubmenuOpen.value = !isSubmenuOpen.value
+    return
+  }
   activeRailKey.value = item.key
-  if (item.path) router.push(item.path)
+  isSubmenuOpen.value = Boolean(item.groups?.length)
+  if (item.path) {
+    isSubmenuOpen.value = false
+    router.push(item.path)
+  }
 }
 
 function selectMenuItem(item: MenuItem) {
   if (item.disabled || !item.path) return
+  isSubmenuOpen.value = false
   router.push(item.path)
 }
 
@@ -179,7 +190,16 @@ async function handleCommand(command: string) {
       </nav>
     </aside>
 
-    <aside v-if="activeRail?.groups?.length" class="submenu-panel">
+    <div
+      v-if="isSubmenuOpen && activeRail?.groups?.length"
+      class="submenu-mask"
+      @click="isSubmenuOpen = false"
+    />
+
+    <aside
+      v-if="isSubmenuOpen && activeRail?.groups?.length"
+      class="submenu-panel"
+    >
       <div class="submenu-title">{{ activeRail.title }}</div>
       <div class="submenu-scroll">
         <section v-for="group in activeGroups" :key="group.title ?? group.children[0]?.key">
@@ -248,16 +268,18 @@ async function handleCommand(command: string) {
 }
 
 .sidebar-rail {
+  position: relative;
+  z-index: 60;
   width: 56px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: #303740;
+  background: #14181f;
   color: #c9d1dc;
 }
 
 .rail-logo {
-  height: 48px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -278,7 +300,7 @@ async function handleCommand(command: string) {
 
 .rail-item {
   width: 56px;
-  height: 62px;
+  height: 64px;
   border: 0;
   background: transparent;
   color: #bfc8d4;
@@ -295,7 +317,7 @@ async function handleCommand(command: string) {
   }
 
   &.is-active {
-    background: #4a525c;
+    background: rgba(255, 255, 255, 0.2);
     color: #fff;
   }
 }
@@ -311,6 +333,11 @@ async function handleCommand(command: string) {
 }
 
 .submenu-panel {
+  position: fixed;
+  left: 56px;
+  top: 0;
+  bottom: 0;
+  z-index: 50;
   width: 184px;
   flex-shrink: 0;
   display: flex;
@@ -318,6 +345,13 @@ async function handleCommand(command: string) {
   background: #fff;
   border-right: 1px solid #e5e9ef;
   box-shadow: 2px 0 8px rgba(19, 31, 48, 0.04);
+}
+
+.submenu-mask {
+  position: fixed;
+  inset: 0 0 0 56px;
+  z-index: 40;
+  background: transparent;
 }
 
 .submenu-title {
