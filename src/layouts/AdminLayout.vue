@@ -23,7 +23,7 @@ const menuDefinitions: MenuEntry[] = [
     title: '生成任务',
     children: [
       { key: 'task-patrol', title: '全局巡检台', disabled: true },
-      { key: 'task-dispatch', title: '任务分控箱', disabled: true },
+      { key: 'products', title: '产品管理', path: '/products' },
       { key: 'task-image', title: '图片', path: '/tasks' },
       { key: 'task-aplus', title: 'A+', disabled: true },
       { key: 'task-video', title: '视频', disabled: true }

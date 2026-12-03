@@ -23,6 +23,12 @@ const router = createRouter({
           meta: { title: '生成任务' }
         },
         {
+          path: 'products',
+          name: 'product-list',
+          component: () => import('@/views/TaskListView.vue'),
+          meta: { title: '产品管理' }
+        },
+        {
           path: 'tasks/new',
           name: 'task-create',
           component: () => import('@/views/TaskDetailView.vue'),

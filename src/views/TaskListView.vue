@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleClose, Search } from '@element-plus/icons-vue'
 import type { VxeGridProps, VxeGridInstance } from 'vxe-table'
@@ -21,6 +21,7 @@ import {
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
 import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
 import {
+  formatDate,
   formatDateTime,
   formatDurationMs,
   diffMs,
@@ -32,7 +33,9 @@ defineOptions({ name: 'TaskListView' })
 
 const userStore = useUserStore()
 const router = useRouter()
+const route = useRoute()
 const isAdmin = computed(() => userStore.role === 'admin')
+const isProductMode = computed(() => route.name === 'product-list')
 const gridRef = ref<VxeGridInstance>()
 const { width: viewportWidth, height: viewportHeight } = useWindowSize()
 const gridHeight = computed(() =>
@@ -249,6 +252,24 @@ function modelText(row: TaskRow): string {
   return formatDoubaoModelLabel(row.model || row.result_models?.[0])
 }
 
+function productDataSummary(row: TaskRow): string {
+  const title = row.product_title?.trim() ?? ''
+  const brand = row.brand_name?.trim() ?? ''
+  const bulletCount = row.product_bullets?.length ?? 0
+  const imageCount = row.product_images?.length ?? 0
+  if (!title && !brand && !bulletCount && !imageCount) return '待抓取'
+  const identity = [brand, title].filter(Boolean).join(' · ')
+  if (identity) return identity
+  return `五点 ${bulletCount} 条 / 图片 ${imageCount} 张`
+}
+
+function productDataTitle(row: TaskRow): string {
+  const brand = row.brand_name?.trim() ?? ''
+  const title = row.product_title?.trim() ?? ''
+  const bullets = (row.product_bullets ?? []).filter(Boolean).join('\n')
+  return [brand, title, bullets].filter(Boolean).join('\n') || '尚未获取竞品资料'
+}
+
 function firstGenerationText(row: TaskRow): string {
   return formatDurationMs(diffMs(row.first_started_at, row.first_completed_at))
 }
@@ -271,24 +292,46 @@ async function exportCsv() {
     const rows = selectedRows.value.length
       ? [...selectedRows.value]
       : await fetchAllFilteredTasks()
-    const header = ['MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', 'Ai模型', '指令模板', '实际成本', '图片数量', '首次创建时间', '首次结束时间', '首次生成耗时', '首次排队耗时', '平均生成时间']
-    const body = rows.map((r) => [
-      r.msku ?? '',
-      r.submitter_name ?? r.creator_name ?? '',
-      getStatusLabel(r.display_status || r.status),
-      progressText(r),
-      r.asin,
-      r.marketplace,
-      modelText(r),
-      r.template_name ?? '',
-      Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
-      r.image_count ?? 0,
-      formatDateTime(r.created_at),
-      formatDateTime(r.first_completed_at),
-      firstGenerationText(r),
-      firstQueueText(r),
-      avgText(r)
-    ])
+    let header: string[]
+    let body: Array<Array<string | number>>
+    if (isProductMode.value) {
+      header = ['#', '图片', 'MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', '竞品资料', '实际成本', '首次创建日期', '图片数量', 'A+数量', '视频数量']
+      body = rows.map((r, index) => [
+        String(index + 1),
+        thumbnails.value[r.id] ?? r.first_result_image ?? '',
+        r.msku ?? '',
+        r.submitter_name ?? r.creator_name ?? '',
+        getStatusLabel(r.display_status || r.status),
+        progressText(r),
+        r.asin,
+        r.marketplace,
+        productDataSummary(r),
+        Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
+        formatDate(r.created_at),
+        String(r.image_count ?? 0),
+        '0',
+        '0'
+      ])
+    } else {
+      header = ['MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', 'Ai模型', '指令模板', '实际成本', '图片数量', '首次创建时间', '首次结束时间', '首次生成耗时', '首次排队耗时', '平均生成时间']
+      body = rows.map((r) => [
+        r.msku ?? '',
+        r.submitter_name ?? r.creator_name ?? '',
+        getStatusLabel(r.display_status || r.status),
+        progressText(r),
+        r.asin,
+        r.marketplace,
+        modelText(r),
+        r.template_name ?? '',
+        Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
+        r.image_count ?? 0,
+        formatDateTime(r.created_at),
+        formatDateTime(r.first_completed_at),
+        firstGenerationText(r),
+        firstQueueText(r),
+        avgText(r)
+      ])
+    }
     const csv = [header, ...body]
       .map((cells) => cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
       .join('\r\n')
@@ -296,11 +339,11 @@ async function exportCsv() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `任务导出-${dayjs().format('YYYYMMDD-HHmm')}.csv`
+    link.download = `${isProductMode.value ? '产品管理' : '任务'}导出-${dayjs().format('YYYYMMDD-HHmm')}.csv`
     link.click()
     URL.revokeObjectURL(url)
     ElMessage.success(
-      `已导出 ${rows.length} 条${selectedRows.value.length ? '勾选' : '筛选'}任务`
+      `已导出 ${rows.length} 条${selectedRows.value.length ? '勾选' : '筛选'}${isProductMode.value ? '产品' : '任务'}`
     )
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '导出失败')
@@ -409,8 +452,31 @@ const gridOptions = reactive<VxeGridProps>({
   }
 })
 
+const productColumns: VxeGridProps['columns'] = [
+  { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
+  { title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+  { field: 'msku', title: 'MSKU', width: 120, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
+  { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
+  { field: 'status', title: '当前状态', width: 96, slots: { default: 'status' } },
+  { title: '进度', width: 78, slots: { default: 'progress' } },
+  { field: 'asin', title: '竞品ASIN', width: 118 },
+  { field: 'marketplace', title: '竞品站点', width: 96 },
+  { title: '竞品资料', width: 240, slots: { default: 'product' } },
+  { title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
+  { field: 'created_at', title: '首次创建日期', width: 120, formatter: ({ cellValue }) => formatDate(cellValue) },
+  { field: 'image_count', title: '图片数量', width: 84 },
+  { title: 'A+数量', width: 80, align: 'center', formatter: () => '0' },
+  { title: '视频数量', width: 80, align: 'center', formatter: () => '0' },
+  { title: '操作', width: 110, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
+]
+
 watch(gridHeight, (height) => {
   gridOptions.height = height
+  gridRef.value?.recalculate()
+})
+
+watch(isProductMode, () => {
+  clearSelection()
   gridRef.value?.recalculate()
 })
 </script>
@@ -501,12 +567,20 @@ watch(gridHeight, (height) => {
 
         <el-button class="reset-button" @click="handleReset">重置</el-button>
         <el-button class="export-button" @click="exportCsv">导出 CSV</el-button>
-        <el-button type="primary" class="create-button" @click="router.push('/tasks/new')">新建任务</el-button>
+        <el-button
+          v-if="!isProductMode"
+          type="primary"
+          class="create-button"
+          @click="router.push('/tasks/new')"
+        >
+          新建任务
+        </el-button>
       </div>
 
       <vxe-grid
         ref="gridRef"
         v-bind="gridOptions"
+        :columns="isProductMode ? productColumns : gridOptions.columns"
         :data="tableData"
         :loading="loading"
         :pager-config="{ ...gridOptions.pagerConfig, total, currentPage: page.current, pageSize: page.size }"
@@ -565,6 +639,11 @@ watch(gridHeight, (height) => {
         <template #cost="{ row }">
           {{ formatMoney(Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts))) }}
         </template>
+        <template #product="{ row }">
+          <span class="product-data-summary" :title="productDataTitle(row)">
+            {{ productDataSummary(row) }}
+          </span>
+        </template>
         <template #gen="{ row }">
           {{ firstGenerationText(row) }}
         </template>
@@ -578,10 +657,22 @@ watch(gridHeight, (height) => {
           <el-button link type="primary" size="small" @click="openResults(row)">查看</el-button>
         </template>
         <template #action="{ row }">
+          <el-button
+            v-if="isProductMode"
+            link
+            type="primary"
+            size="small"
+            @click="openResults(row)"
+          >
+            查看
+          </el-button>
           <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
         </template>
         <template #empty>
-          <el-empty description="暂无任务，点击左上方「新建任务」开始" :image-size="72" />
+          <el-empty
+            :description="isProductMode ? '暂无产品记录' : '暂无任务，点击左上方「新建任务」开始'"
+            :image-size="72"
+          />
         </template>
       </vxe-grid>
     </el-card>
@@ -704,6 +795,14 @@ watch(gridHeight, (height) => {
 
 .progress-done {
   color: #67c23a;
+}
+
+.product-data-summary {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .thumb-cell {
