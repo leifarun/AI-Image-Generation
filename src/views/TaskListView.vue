@@ -265,6 +265,10 @@ function openBatchSearch() {
   batchSearchVisible.value = true
 }
 
+function clearBatchSearch() {
+  batchSearchText.value = ''
+}
+
 function submitBatchSearch() {
   const mskus = [
     ...new Set(
@@ -818,13 +822,42 @@ watch(isProductMode, async () => {
                   </template>
                 </el-input>
               </div>
-              <el-tooltip v-if="isProductMode" content="批量搜索（最多 1000 条 MSKU）">
-                <el-button
-                  class="batch-search-button"
-                  :icon="DocumentCopy"
-                  @click="openBatchSearch"
-                />
-              </el-tooltip>
+              <el-popover
+                v-if="isProductMode"
+                v-model:visible="batchSearchVisible"
+                placement="bottom-end"
+                :width="300"
+                trigger="click"
+                :show-arrow="false"
+                popper-class="batch-search-popover"
+              >
+                <template #reference>
+                  <el-button
+                    class="batch-search-button"
+                    :icon="DocumentCopy"
+                    title="批量搜索（最多 1000 条 MSKU）"
+                  />
+                </template>
+                <div class="batch-search-panel">
+                  <div class="batch-search-tip">
+                    精确搜索，一行一项，最多支持 1000 行
+                  </div>
+                  <el-input
+                    v-model="batchSearchText"
+                    type="textarea"
+                    :rows="12"
+                    resize="none"
+                    class="batch-search-textarea"
+                  />
+                  <div class="batch-search-footer">
+                    <el-button link @click="clearBatchSearch">清空</el-button>
+                    <div class="batch-search-actions">
+                      <el-button @click="batchSearchVisible = false">关闭</el-button>
+                      <el-button type="primary" @click="submitBatchSearch">搜索</el-button>
+                    </div>
+                  </div>
+                </div>
+              </el-popover>
             </div>
 
             <div class="status-wrap">
@@ -1167,28 +1200,6 @@ watch(isProductMode, async () => {
     </el-dialog>
 
     <el-dialog
-      v-model="batchSearchVisible"
-      title="批量搜索 MSKU"
-      width="560px"
-      align-center
-    >
-      <div class="column-config-tip">
-        每行一个 MSKU，也支持逗号、空格分隔；一次最多 1000 条。
-      </div>
-      <el-input
-        v-model="batchSearchText"
-        type="textarea"
-        :rows="11"
-        placeholder="MSKU-001&#10;MSKU-002&#10;MSKU-003"
-        class="batch-search-textarea"
-      />
-      <template #footer>
-        <el-button @click="batchSearchVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitBatchSearch">批量搜索</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog
       v-model="exportDialogVisible"
       title="自定义导出列"
       width="520px"
@@ -1510,8 +1521,46 @@ watch(isProductMode, async () => {
   cursor: pointer;
 }
 
+:global(.batch-search-popover) {
+  padding: 0 !important;
+}
+
+.batch-search-panel {
+  width: 100%;
+  background: #fff;
+}
+
+.batch-search-tip {
+  padding: 9px 12px;
+  border-bottom: 1px solid #e7ebf0;
+  color: #7f8894;
+  font-size: 12px;
+}
+
 .batch-search-textarea {
-  margin-top: 10px;
+  :deep(.el-textarea__inner) {
+    min-height: 268px !important;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    resize: none;
+  }
+}
+
+.batch-search-footer {
+  min-height: 42px;
+  padding: 6px 10px;
+  border-top: 1px solid #e7ebf0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.batch-search-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .progress-done {
