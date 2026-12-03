@@ -103,6 +103,7 @@ export interface TaskListQuery {
   marketplace?: string
   brand?: string
   creator?: string
+  dateField?: 'created_at' | 'first_started_at'
   from?: string
   to?: string
   sortField?: string
@@ -141,8 +142,9 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
   if (query.marketplace) builder = builder.eq('marketplace', query.marketplace)
   if (query.brand) builder = builder.ilike('brand_name', `%${query.brand.trim()}%`)
   if (query.creator) builder = builder.ilike('submitter_name', `%${query.creator.trim()}%`)
-  if (query.from) builder = builder.gte('created_at', query.from)
-  if (query.to) builder = builder.lte('created_at', query.to)
+  const dateField = query.dateField ?? 'created_at'
+  if (query.from) builder = builder.gte(dateField, query.from)
+  if (query.to) builder = builder.lte(dateField, query.to)
 
   const sortField = query.sortField || 'created_at'
   const sortOrder = query.sortOrder || 'desc'

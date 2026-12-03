@@ -52,6 +52,7 @@ const filters = reactive({
   brand: '',
   creator: '',
   assetType: '' as '' | AssetType,
+  dateField: 'created_at' as 'created_at' | 'first_started_at',
   dateRange: [] as string[]
 })
 
@@ -108,6 +109,7 @@ async function loadData() {
       marketplace: filters.marketplace || undefined,
       brand: filters.brand.trim() || undefined,
       creator: filters.creator.trim() || undefined,
+      dateField: isProductMode.value ? 'created_at' : filters.dateField,
       assetType: isProductMode.value
         ? filters.assetType || undefined
         : 'image',
@@ -224,6 +226,7 @@ function taskQuery(pageNumber: number, pageSize: number) {
     marketplace: filters.marketplace || undefined,
     brand: filters.brand.trim() || undefined,
     creator: filters.creator.trim() || undefined,
+    dateField: isProductMode.value ? 'created_at' : filters.dateField,
     assetType: isProductMode.value ? filters.assetType || undefined : 'image',
     from: filters.dateRange[0] ? new Date(filters.dateRange[0]).toISOString() : undefined,
     to: filters.dateRange[1] ? new Date(filters.dateRange[1]).toISOString() : undefined
@@ -300,6 +303,7 @@ function handleReset() {
   filters.brand = ''
   filters.creator = ''
   filters.assetType = ''
+  filters.dateField = 'created_at'
   filters.dateRange = []
   page.current = 1
   clearSelection()
@@ -919,12 +923,21 @@ watch(isProductMode, async () => {
               @keyup.enter="handleSearch"
             />
 
-            <div class="date-wrap" :class="{ 'product-date-wrap': isProductMode }">
+            <div class="date-filter-group">
+              <div v-if="isProductMode" class="date-field-fixed">首次创建时间</div>
+              <el-select
+                v-else
+                v-model="filters.dateField"
+                class="date-field-select"
+              >
+                <el-option value="created_at" label="首次创建时间" />
+                <el-option value="first_started_at" label="首次生成时间" />
+              </el-select>
               <el-date-picker
                 v-model="filters.dateRange"
                 type="daterange"
                 range-separator="至"
-                :start-placeholder="isProductMode ? '首次创建时间' : '开始日期'"
+                start-placeholder="开始日期"
                 end-placeholder="结束日期"
                 value-format="YYYY-MM-DD"
                 class="date-filter"
@@ -1338,7 +1351,7 @@ watch(isProductMode, async () => {
 
 .search-box {
   position: relative;
-  width: 296px;
+  width: 205px;
   max-width: 100%;
 }
 
@@ -1354,12 +1367,12 @@ watch(isProductMode, async () => {
 }
 
 .search-field-filter {
-  width: 80px;
+  width: 70px;
   flex-shrink: 0;
 }
 
 .match-mode-filter {
-  width: 70px;
+  width: 59px;
   flex-shrink: 0;
 }
 
@@ -1420,18 +1433,22 @@ watch(isProductMode, async () => {
   flex-shrink: 0;
 }
 
-.date-wrap {
+.date-filter-group {
   width: 236px;
   min-width: 0;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 30px;
 
   :deep(.el-date-editor) {
-    width: 100% !important;
+    width: 153px !important;
     min-width: 0 !important;
+    border-radius: 0 2px 2px 0;
   }
 
   :deep(.el-range-input) {
-    width: 70px;
+    width: 48px;
   }
 
   :deep(.el-range-separator) {
@@ -1439,11 +1456,29 @@ watch(isProductMode, async () => {
   }
 }
 
-.product-date-wrap {
-  width: 236px;
+.date-field-fixed,
+.date-field-select {
+  width: 83px;
+  flex-shrink: 0;
+  height: 30px;
+}
 
-  :deep(.el-range-input) {
-    width: 90px;
+.date-field-fixed {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid #dcdfe6;
+  border-right: 0;
+  border-radius: 2px 0 0 2px;
+  background: #fff;
+  color: #606266;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.date-field-select {
+  :deep(.el-select__wrapper) {
+    border-radius: 2px 0 0 2px;
   }
 }
 
@@ -1747,7 +1782,7 @@ watch(isProductMode, async () => {
   }
 
   .search-box {
-    width: 260px;
+    width: 205px;
   }
 }
 </style>
