@@ -1624,8 +1624,8 @@ watch(isProductMode, async () => {
 }
 
 .product-result-thumb {
-  width: 56px;
-  height: 56px;
+  width: 36px;
+  height: 36px;
   border: 1px solid #ebeef5;
   border-radius: 4px;
   cursor: zoom-in;
