@@ -15,12 +15,19 @@ body,
   --el-color-primary-light-8: #d7e2ee;
   --el-color-primary-light-9: #ecf1f6;
   --el-color-primary-dark-2: #124c84;
+  --el-font-size-extra-large: 18px;
+  --el-font-size-large: 16px;
+  --el-font-size-medium: 14px;
+  --el-font-size-base: 12px;
+  --el-font-size-small: 12px;
+  --el-font-size-extra-small: 11px;
+  --el-font-line-height-primary: 20px;
 }
 
 body {
   font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', Arial, sans-serif;
-  font-size: 13px;
+  font-size: 12px;
   color: #303133;
   background-color: #f5f7fa;
   -webkit-font-smoothing: antialiased;
@@ -60,4 +67,58 @@ body {
 .el-date-editor.el-input,
 .el-date-editor.el-input__wrapper {
   --el-component-size: 28px;
+}
+
+/* 对齐领星的紧凑企业后台字号 */
+.el-button,
+.el-input__inner,
+.el-textarea__inner,
+.el-select__selected-item,
+.el-select-dropdown__item,
+.el-range-input,
+.el-picker-panel,
+.el-form-item__label,
+.el-checkbox,
+.el-radio,
+.el-tag,
+.el-pagination,
+.el-message-box__message,
+.el-dialog__body,
+.el-dropdown-menu__item {
+  font-size: 12px;
+}
+
+.el-table,
+.el-table th,
+.el-table td {
+  font-size: 12px;
+}
+
+.el-form-item__error {
+  font-size: 11px;
+}
+
+.el-dialog__title {
+  font-size: 14px;
+}
+
+.el-card__header {
+  font-size: 13px;
+}
+
+.el-breadcrumb {
+  font-size: 12px;
+}
+
+.vxe-table {
+  font-size: 12px;
+}
+
+.vxe-table .vxe-cell {
+  line-height: 1.5;
+}
+
+.vxe-table .vxe-header--column {
+  font-size: 12px;
+  font-weight: 500;
 }

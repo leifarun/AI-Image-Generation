@@ -203,6 +203,7 @@ async function handleCommand(command: string) {
     border-right: none;
     flex: 1;
     overflow-y: auto;
+    font-size: 13px;
   }
 }
 
@@ -242,7 +243,7 @@ async function handleCommand(command: string) {
     }
 
     .username {
-      font-size: 13px;
+      font-size: 12px;
       color: #303133;
     }
   }

@@ -1472,7 +1472,7 @@ watch(isProductMode, async () => {
 .product-data-count {
   flex-shrink: 0;
   color: #909399;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
 }
 
@@ -1481,7 +1481,7 @@ watch(isProductMode, async () => {
   align-items: flex-start;
   gap: 2px;
   margin-bottom: 10px;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.65;
 }
 

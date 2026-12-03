@@ -1886,11 +1886,11 @@ onBeforeUnmount(() => {
 .collapse-hint,
 .section-count {
   color: #909399;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .field-hint {
-  font-size: 12px;
+  font-size: 11px;
   color: #909399;
   line-height: 1.5;
   margin-top: 4px;
@@ -1944,7 +1944,7 @@ onBeforeUnmount(() => {
   width: 100%;
   overflow: hidden;
   color: #606266;
-  font-size: 12px;
+  font-size: 11px;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1970,7 +1970,7 @@ onBeforeUnmount(() => {
 }
 
 .bi-label {
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.4;
   color: #909399;
   overflow: hidden;
@@ -1980,7 +1980,7 @@ onBeforeUnmount(() => {
 
 .bi-value {
   min-width: 0;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.4;
   color: #303133;
   overflow: hidden;
