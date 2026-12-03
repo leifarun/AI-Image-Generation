@@ -1,7 +1,7 @@
 {
   "name": "aipic-studio",
   "private": true,
-  "version": "0.1.149",
+  "version": "0.1.150",
   "type": "module",
   "description": "AI 卖点图工场：豆包 AI 亚马逊卖点图生成工具（内部系统）",
   "scripts": {
@@ -17,6 +17,7 @@
     "@vxe-ui/core": "^4.5.9",
     "dayjs": "^1.11.23",
     "element-plus": "^2.14.8",
+    "imagescript": "^4.0.0",
     "jszip": "^3.10.2",
     "pinia": "^4.1.0",
     "pinia-plugin-persistedstate": "^4.7.1",

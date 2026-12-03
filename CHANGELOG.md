@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.1.150] - 2026-12-03
+
+### 修复
+
+- 恢复根目录 `imagescript` 依赖，修复 Deno 对 Edge Function 做类型检查时找不到 `npm:imagescript@4.0.0` 导致的部署失败。
+
 ## [0.1.149] - 2026-12-03
 
 ### 变更
@@ -17,7 +23,7 @@
 ### 清理
 
 - 移除未使用的 `waitDurationMs` 工具函数。
-- 移除前端未使用的 `echarts`、`vue-echarts`、`imagescript` 依赖。
+- 移除前端未使用的 `echarts`、`vue-echarts` 依赖。
 
 ## [0.1.148] - 2026-12-03
 
