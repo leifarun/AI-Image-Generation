@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleClose, Search } from '@element-plus/icons-vue'
@@ -21,7 +21,7 @@ import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants
 import {
   formatDateTime,
   formatDurationMs,
-  waitDurationMs,
+  diffMs,
   avgGenerationMs
 } from '@/utils/datetime'
 import { useUserStore } from '@/stores/user'
@@ -59,8 +59,6 @@ const tableData = ref<TaskRow[]>([])
 const thumbnails = ref<Record<string, string>>({})
 const resultThumbs = ref<Record<string, string[]>>({})
 const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
-const nowTick = ref(Date.now())
-let nowTimer: ReturnType<typeof setInterval> | null = null
 const loading = ref(false)
 const selectedRows = ref<TaskRow[]>([])
 const total = ref(0)
@@ -200,13 +198,16 @@ function modelText(row: TaskRow): string {
   return formatDoubaoModelLabel(row.model || row.result_models?.[0])
 }
 
-function waitText(row: TaskRow): string {
-  const isWaiting = (row.display_status || row.status) === 'waiting'
-  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value, isWaiting))
+function firstGenerationText(row: TaskRow): string {
+  return formatDurationMs(diffMs(row.first_started_at, row.first_completed_at))
+}
+
+function firstQueueText(row: TaskRow): string {
+  return formatDurationMs(diffMs(row.created_at, row.first_completed_at))
 }
 
 function avgText(row: TaskRow): string {
-  return formatDurationMs(avgGenerationMs(row.started_at, row.completed_at, row.image_count))
+  return formatDurationMs(avgGenerationMs(row.first_started_at, row.first_completed_at, row.image_count))
 }
 
 function galleryWidth(row: TaskRow): number {
@@ -219,7 +220,7 @@ async function exportCsv() {
     const rows = selectedRows.value.length
       ? [...selectedRows.value]
       : await fetchAllFilteredTasks()
-    const header = ['MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', 'Ai模型', '指令模板', '实际成本', '图片数量', '递交时间', '生成时间', '结束时间', '等待时间', '平均生成时间']
+    const header = ['MSKU', '递交人', '当前状态', '进度', '竞品ASIN', '竞品站点', 'Ai模型', '指令模板', '实际成本', '图片数量', '首次创建时间', '首次结束时间', '首次生成耗时', '首次排队耗时', '平均生成时间']
     const body = rows.map((r) => [
       r.msku ?? '',
       r.submitter_name ?? r.creator_name ?? '',
@@ -232,9 +233,9 @@ async function exportCsv() {
       Number(r.actual_cost ?? calcActualCost(r.result_models, r.result_reference_counts)).toFixed(2),
       r.image_count ?? 0,
       formatDateTime(r.created_at),
-      formatDateTime(r.started_at),
-      formatDateTime(r.completed_at),
-      waitText(r),
+      formatDateTime(r.first_completed_at),
+      firstGenerationText(r),
+      firstQueueText(r),
       avgText(r)
     ])
     const csv = [header, ...body]
@@ -297,18 +298,11 @@ function autoLoad() {
 
 onMounted(() => {
   loadData()
-  nowTimer = setInterval(() => {
-    nowTick.value = Date.now()
-  }, 1000)
 })
 
 onActivated(() => {
   autoLoad()
   gridRef.value?.recalculate()
-})
-
-onUnmounted(() => {
-  if (nowTimer) clearInterval(nowTimer)
 })
 
 const gridOptions = reactive<VxeGridProps>({
@@ -341,10 +335,10 @@ const gridOptions = reactive<VxeGridProps>({
     { field: 'template_name', title: '指令模板', width: 140, showOverflow: true },
     { title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
     { field: 'image_count', title: '图片数量', width: 84 },
-    { field: 'created_at', title: '递交时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { field: 'started_at', title: '生成时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { field: 'completed_at', title: '结束时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { title: '等待时间', width: 100, slots: { default: 'wait' } },
+    { field: 'created_at', title: '首次创建时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { field: 'first_completed_at', title: '首次结束时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { title: '首次生成耗时', width: 110, slots: { default: 'gen' } },
+    { title: '首次排队耗时', width: 110, slots: { default: 'queue' } },
     { title: '平均生成时间', width: 110, slots: { default: 'avg' } },
     { title: '生成结果', width: 77, fixed: 'right', slots: { default: 'results' } },
     {
@@ -520,8 +514,11 @@ watch(gridHeight, (height) => {
         <template #cost="{ row }">
           {{ formatMoney(Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts))) }}
         </template>
-        <template #wait="{ row }">
-          {{ waitText(row) }}
+        <template #gen="{ row }">
+          {{ firstGenerationText(row) }}
+        </template>
+        <template #queue="{ row }">
+          {{ firstQueueText(row) }}
         </template>
         <template #avg="{ row }">
           {{ avgText(row) }}

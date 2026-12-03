@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [0.1.120] - 2026-12-03
+
+### 变更
+
+- 生成任务列表的时间列统一为任务详情“基础内容”同款字段与口径：
+  - 递交时间 → 首次创建时间（created_at）
+  - 生成时间 → 首次生成耗时（first_completed_at - first_started_at）
+  - 结束时间 → 首次结束时间（first_completed_at）
+  - 等待时间 → 首次排队耗时（first_completed_at - created_at）
+  - 平均生成时间改为按首次开始/结束时间计算（(first_completed_at - first_started_at) / 图片数量）
+- CSV 导出的表头与取值同步更新，移除列表页每秒刷新等待时间的定时器。
+
 ## [0.1.119] - 2026-12-03
 
 ### 变更
