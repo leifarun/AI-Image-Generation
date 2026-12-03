@@ -101,10 +101,8 @@ const pendingReferenceRowId = ref<string | null>(null)
 let resizeHintTimer: ReturnType<typeof setTimeout> | null = null
 let removeResizeListeners: (() => void) | null = null
 let taskPollTimer: ReturnType<typeof setTimeout> | null = null
-let locateHighlightTimer: ReturnType<typeof setTimeout> | null = null
 let detailRefreshInFlight = false
 const workspaceRef = ref<HTMLElement>()
-const locatedRowKey = ref<string | null>(null)
 let stickyResizeObserver: ResizeObserver | null = null
 
 /** 动态测量工具栏与卡片标题的真实高度，让吸顶区域首尾相接且不重叠。 */
@@ -230,7 +228,6 @@ function subtemplateRowClassName({ row }: { row: unknown }): string {
   const current = row as SubtemplateRow
   const classes: string[] = []
   if (isInactiveRow(current)) classes.push('row-inactive')
-  if (locatedRowKey.value === current.key) classes.push('row-located')
   return classes.join(' ')
 }
 
@@ -592,25 +589,6 @@ const overviewPreviewUrls = computed(() =>
 function overviewInitialIndex(item: OverviewItem): number {
   if (!item.url) return 0
   return Math.max(0, overviewPreviewUrls.value.indexOf(item.url))
-}
-
-async function locateSubtemplate(row: unknown, index: number): Promise<void> {
-  const current = row as SubtemplateRow
-  locatedRowKey.value = current.key
-  const card = workspaceRef.value?.querySelector('.subtemplate-card') as HTMLElement | null
-  card?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  await nextTick()
-  await new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-  })
-  const body =
-    (card?.querySelector('.el-table__body-wrapper .el-scrollbar__wrap') as HTMLElement | null) ??
-    (card?.querySelector('.el-table__body-wrapper') as HTMLElement | null)
-  if (body) body.scrollTop = Math.max(0, index * 80)
-  if (locateHighlightTimer) clearTimeout(locateHighlightTimer)
-  locateHighlightTimer = setTimeout(() => {
-    locatedRowKey.value = null
-  }, 2600)
 }
 
 function firstMissingIndex(): number {
@@ -1129,7 +1107,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
-  if (locateHighlightTimer) clearTimeout(locateHighlightTimer)
   stickyResizeObserver?.disconnect()
   removeResizeListeners?.()
 })
@@ -1455,14 +1432,6 @@ onBeforeUnmount(() => {
             <span class="image-overview-name" :title="item.row.name">
               {{ item.index + 1 }}. {{ item.row.name }}
             </span>
-            <el-button
-              link
-              type="primary"
-              size="small"
-              @click="locateSubtemplate(item.row, item.index)"
-            >
-              定位
-            </el-button>
           </div>
         </div>
       </div>
@@ -1501,15 +1470,14 @@ onBeforeUnmount(() => {
         :max-height="tableMaxHeight"
         :row-class-name="subtemplateRowClassName"
       >
-        <el-table-column type="index" label="#" width="52" align="center" fixed="left" />
+        <el-table-column type="index" label="#" width="40" align="center" fixed="left" />
         <el-table-column label="图片名称" width="150" fixed="left">
           <template #default="{ row }">{{ row.name }}</template>
         </el-table-column>
-        <el-table-column label="生成结果" width="205" align="center" fixed="left">
+        <el-table-column label="生成结果" width="140" align="center" fixed="left">
           <template #default="{ row, $index }">
-            <template v-if="isCreate || isInactiveRow(row)">—</template>
             <el-image
-              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
+              v-if="!isCreate && !isInactiveRow(row) && resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               :src="resultUrls[resultFor(row, $index)!.id]"
               :preview-src-list="previewUrls"
               :initial-index="detail?.results.findIndex((item) => item.id === resultFor(row, $index)!.id) ?? 0"
@@ -1518,10 +1486,13 @@ onBeforeUnmount(() => {
               fit="cover"
               class="result-thumb"
             />
-            <span v-else>—</span>
+            <div v-else class="task-result-empty">
+              <el-icon><Picture /></el-icon>
+              <span>无图</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="自定义要求" width="215">
+        <el-table-column label="自定义要求" width="240">
           <template #default="{ row }">
             <el-input
               v-if="row.id"
@@ -1535,7 +1506,7 @@ onBeforeUnmount(() => {
             <span v-else class="field-hint">独立模板暂不支持单图要求</span>
           </template>
         </el-table-column>
-        <el-table-column label="纠正参考图" width="180" align="center">
+        <el-table-column label="纠正参考图" width="141" align="center">
           <template #default="{ row }">
             <div class="reference-cell">
               <el-image
@@ -1582,10 +1553,11 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column v-if="isCreate || detail" width="88" align="center">
+        <el-table-column v-if="isCreate || detail" width="60" align="center">
           <template #header>
             <template v-if="isCreate">
               <el-checkbox
+                class="task-switch"
                 :model-value="allSelected"
                 :indeterminate="partiallySelected"
                 @change="toggleAllSubtemplates"
@@ -1598,31 +1570,32 @@ onBeforeUnmount(() => {
           <template #default="{ row, $index }">
             <el-checkbox
               v-if="row.id"
+              class="task-switch"
               v-model="selected[row.id]"
               :disabled="!isCreate && Boolean(resultFor(row, $index))"
             />
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="MSKU" width="120">
+        <el-table-column label="MSKU" width="170">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else>{{ detail?.msku || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="递交人" width="90">
+        <el-table-column label="递交人" width="75">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else>{{ detail?.submitter_name || detail?.creator_name || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="当前状态" width="100" align="center">
+        <el-table-column label="当前状态" width="90" align="center">
           <template #default="{ row, $index }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <StatusTag v-else :status="rowStatus(row, $index)" />
           </template>
         </el-table-column>
-        <el-table-column label="失败原因" width="120" show-overflow-tooltip>
+        <el-table-column label="失败原因" width="160" show-overflow-tooltip>
           <template #default="{ row, $index }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
@@ -1630,13 +1603,13 @@ onBeforeUnmount(() => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="图片数量" width="84" align="center">
+        <el-table-column label="图片数量" width="82" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else>{{ selectedSubtemplateIds.length || subtemplateRows.length }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="实际成本" width="100" align="center">
+        <el-table-column label="实际成本" width="82" align="center">
           <template #default="{ row, $index }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else-if="rowActualCost(row, $index) > 0">
@@ -1645,13 +1618,13 @@ onBeforeUnmount(() => {
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="首次创建时间" width="140" align="center">
+        <el-table-column label="首次创建时间" width="137" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else>{{ formatDateTime(detail?.created_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="首次结束时间" width="140" align="center">
+        <el-table-column label="首次结束时间" width="137" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else>{{ formatDateTime(detail?.first_completed_at) }}</span>
@@ -1669,7 +1642,7 @@ onBeforeUnmount(() => {
             <span v-else>{{ firstQueueText(detail) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="模型" width="220">
+        <el-table-column label="Ai模型" width="130">
           <template #default="{ row }">
             <el-select
               v-if="row.id && !isInactiveRow(row)"
@@ -1773,7 +1746,6 @@ onBeforeUnmount(() => {
 
   .subtemplate-card {
     order: 4;
-    scroll-margin-top: calc(var(--sticky-card-top, 44px) + 12px);
   }
 }
 
@@ -1895,16 +1867,16 @@ onBeforeUnmount(() => {
 .image-overview-meta {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
   margin-top: 6px;
 }
 
 .image-overview-name {
-  min-width: 0;
-  flex: 1;
+  width: 100%;
   overflow: hidden;
   color: #606266;
   font-size: 12px;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2031,11 +2003,6 @@ onBeforeUnmount(() => {
     color: #c0c4cc;
   }
 
-  :deep(.row-located) {
-    background: #ecf5ff !important;
-    box-shadow: inset 0 0 0 2px #409eff;
-  }
-
   :deep(.el-table__cell) {
     padding: 2px 0;
   }
@@ -2093,11 +2060,43 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
+.task-switch {
+  :deep(.el-checkbox__inner) {
+    border-color: #8296aa;
+  }
+
+  :deep(.el-checkbox__input.is-checked .el-checkbox__inner),
+  :deep(.el-checkbox__input.is-indeterminate .el-checkbox__inner) {
+    background-color: #2f6fa8;
+    border-color: #2f6fa8;
+  }
+}
+
 .result-thumb {
   width: 64px;
   height: 64px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
+}
+
+.task-result-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
+  background: #f5f7fa;
+  color: #b1b3b8;
+  font-size: 11px;
+
+  .el-icon {
+    font-size: 18px;
+  }
 }
 
 .reference-cell {
