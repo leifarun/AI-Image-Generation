@@ -889,7 +889,7 @@ watch(isProductMode, async () => {
           @keyup.enter="handleSearch"
         />
 
-        <div class="date-wrap">
+        <div class="date-wrap" :class="{ 'product-date-wrap': isProductMode }">
           <el-date-picker
             v-model="filters.dateRange"
             type="daterange"
@@ -1350,6 +1350,14 @@ watch(isProductMode, async () => {
 
   :deep(.el-range-separator) {
     padding: 0 4px;
+  }
+}
+
+.product-date-wrap {
+  width: 250px;
+
+  :deep(.el-range-input) {
+    width: 90px;
   }
 }
 
