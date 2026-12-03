@@ -8,9 +8,11 @@ import { useWindowSize } from '@vueuse/core'
 import dayjs from 'dayjs'
 import {
   fetchTasks,
+  fetchTaskResultImages,
   deleteTask,
   resolveTaskResultUrls,
-  type TaskRow
+  type TaskRow,
+  type TaskResultImage
 } from '@/api/tasks'
 import {
   TASK_STATUS_LIST,
@@ -92,18 +94,28 @@ async function loadData() {
 }
 
 async function loadThumbnails(rows: TaskRow[]) {
+  let imagesByTask: Record<string, TaskResultImage[]> = {}
+  let resultImagesLoaded = true
+  try {
+    imagesByTask = await fetchTaskResultImages(rows.map((row) => row.id))
+  } catch {
+    resultImagesLoaded = false
+  }
+
   const next: Record<string, string[]> = {}
   const ids: string[] = []
   const offsets: number[] = []
   const allPaths: string[] = []
   for (const row of rows) {
-    const paths = (
-      row.result_image_paths?.length
-        ? row.result_image_paths
-        : row.first_result_image
-          ? [row.first_result_image]
-          : []
-    ).filter(Boolean)
+    const generatedImages = imagesByTask[row.id] ?? []
+    const paths = resultImagesLoaded
+      ? orderedGeneratedImagePaths(row, generatedImages)
+      : (row.result_image_paths?.length
+          ? row.result_image_paths
+          : row.first_result_image
+            ? [row.first_result_image]
+            : []
+        ).filter(Boolean)
     if (!paths.length) continue
     ids.push(row.id)
     offsets.push(allPaths.length)
@@ -127,6 +139,45 @@ async function loadThumbnails(rows: TaskRow[]) {
     if (urls[0]) first[id] = urls[0]
   }
   thumbnails.value = { ...thumbnails.value, ...first }
+}
+
+function orderedGeneratedImagePaths(
+  row: TaskRow,
+  images: Array<{
+    image_path: string
+    subtemplate_id: string | null
+  }>
+): string[] {
+  if (!images.length) {
+    return (
+      row.result_image_paths?.length
+        ? row.result_image_paths
+        : row.first_result_image
+          ? [row.first_result_image]
+          : []
+    ).filter(Boolean)
+  }
+
+  const latestBySubtemplate = new Map<string, string>()
+  const legacyPaths: string[] = []
+  for (const image of images) {
+    if (image.subtemplate_id) {
+      // 查询结果按 created_at 升序，重复时保留该子模板最新的一张。
+      latestBySubtemplate.set(image.subtemplate_id, image.image_path)
+    } else {
+      legacyPaths.push(image.image_path)
+    }
+  }
+
+  const orderedPaths: string[] = []
+  for (const subtemplateId of row.subtemplate_ids ?? []) {
+    const imagePath = latestBySubtemplate.get(subtemplateId)
+    if (!imagePath) continue
+    orderedPaths.push(imagePath)
+    latestBySubtemplate.delete(subtemplateId)
+  }
+  orderedPaths.push(...legacyPaths, ...latestBySubtemplate.values())
+  return [...new Set(orderedPaths.filter(Boolean))]
 }
 
 function taskQuery(pageNumber: number, pageSize: number) {

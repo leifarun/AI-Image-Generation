@@ -56,6 +56,36 @@ export interface TaskResultRow {
   error_message: string | null
 }
 
+export interface TaskResultImage {
+  task_id: string
+  image_path: string
+  subtemplate_id: string | null
+  created_at: string
+}
+
+/** 任务列表悬停相册：只读取成功生成的图片，不包含纠正参考图。 */
+export async function fetchTaskResultImages(
+  taskIds: string[]
+): Promise<Record<string, TaskResultImage[]>> {
+  if (!taskIds.length) return {}
+  const supabase = requireSupabase()
+  const { data, error } = await supabase
+    .from('task_results')
+    .select('task_id, image_path, subtemplate_id, created_at')
+    .in('task_id', taskIds)
+    .eq('status', 'succeeded')
+    .not('image_path', 'is', null)
+    .order('created_at', { ascending: true })
+  if (error) throw new Error(error.message)
+
+  const grouped: Record<string, TaskResultImage[]> = {}
+  for (const row of (data ?? []) as TaskResultImage[]) {
+    if (!row.image_path) continue
+    ;(grouped[row.task_id] ??= []).push(row)
+  }
+  return grouped
+}
+
 export interface TaskListQuery {
   page: number
   pageSize: number
