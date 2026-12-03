@@ -327,6 +327,22 @@ export async function updateTaskSubtemplateReferenceImages(
   if (error) throw new Error(error.message)
 }
 
+/** 更新任务选中的子模板，并把任务重新排队以补做新增的图片（不删除已有结果）。 */
+export async function updateTaskSubtemplateIds(
+  id: string,
+  subtemplateIds: string[]
+): Promise<void> {
+  const supabase = requireSupabase()
+  const { error } = await supabase.rpc('update_task_subtemplates', {
+    p_task_id: id,
+    p_subtemplate_ids: subtemplateIds
+  })
+  if (error) throw new Error(error.message)
+  void supabase.functions.invoke('process-task').catch(() => {
+    // 触发失败不影响任务状态（cron 也会兜底）
+  })
+}
+
 /** 重做任务：重置为排队/待抓取，并触发一次处理器 */
 export async function retryTask(id: string): Promise<void> {
   const supabase = requireSupabase()

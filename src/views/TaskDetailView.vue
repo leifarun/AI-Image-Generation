@@ -14,6 +14,7 @@ import {
   updateTaskSubtemplateModels,
   updateTaskSubtemplateNotes,
   updateTaskSubtemplateReferenceImages,
+  updateTaskSubtemplateIds,
   uploadReferenceImage,
   resolveTaskResultUrls,
   checkMskuExists
@@ -70,7 +71,8 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const { height: viewportHeight } = useWindowSize()
-const tableMaxHeight = computed(() => Math.max(420, viewportHeight.value - 220))
+// 让表格在可视区域内内部滚动，横向滚动条固定在表格最下方，不随页面滚出屏幕。
+const tableMaxHeight = computed(() => Math.max(360, viewportHeight.value - 240))
 
 const isAdmin = computed(() => userStore.role === 'admin')
 const isCreate = computed(() => route.name === 'task-create' || route.path === '/tasks/new')
@@ -209,14 +211,12 @@ const activeSubtemplateIdSet = computed(
   () => new Set(detail.value?.subtemplate_ids ?? [])
 )
 
-/** 本任务未选中的子模板：仅展示空行，不展示状态/结果/操作。 */
+/** 本任务未选中的子模板：仅展示空行，不展示状态/结果/操作。详情页以当前勾选态判断。 */
 function isInactiveRow(row: unknown): boolean {
   const current = row as SubtemplateRow
   if (isCreate.value) return false
   if (!current.id) return false
-  const ids = detail.value?.subtemplate_ids
-  if (!ids?.length) return false
-  return !activeSubtemplateIdSet.value.has(current.id)
+  return selected[current.id] !== true
 }
 
 function subtemplateRowClassName({ row }: { row: unknown }): string {
@@ -307,6 +307,8 @@ const hasPendingSubtemplate = computed(() => {
   if (isCreate.value) return false
   if (!detail.value) return true
   return subtemplateRows.value.some((row, index) => {
+    // 只统计“已保存到任务的子模板”，用户在详情页新勾选但尚未保存的行不参与判定。
+    if (row.id && !activeSubtemplateIdSet.value.has(row.id)) return false
     const status = rowStatus(row, index)
     return ['pending_fetch', 'queued', 'generating', 'fetching', 'waiting'].includes(status)
   })
@@ -444,15 +446,18 @@ async function initializeCreate() {
 
 function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
   for (const key of Object.keys(notes)) delete notes[key]
+  for (const key of Object.keys(selected)) delete selected[key]
   for (const key of Object.keys(rowModels)) delete rowModels[key]
   for (const key of Object.keys(referenceImages)) delete referenceImages[key]
   const sourceNotes = taskDetail.subtemplate_notes ?? {}
   const sourceModels = taskDetail.subtemplate_models ?? {}
   const sourceReferenceImages = taskDetail.subtemplate_reference_images ?? {}
+  const sourceSelectedIds = new Set(taskDetail.subtemplate_ids ?? [])
   for (const [key, value] of Object.entries(sourceNotes)) notes[key] = value
   for (const row of subtemplateRows.value) {
     if (row.id) {
       if (notes[row.id] === undefined) notes[row.id] = ''
+      selected[row.id] = sourceSelectedIds.has(row.id)
       rowModels[row.id] =
         sourceModels[row.id] || taskDetail.model || createForm.model
       referenceImages[row.id] = sourceReferenceImages[row.id] ?? ''
@@ -962,6 +967,14 @@ async function saveAll() {
     await updateTaskSubtemplateModels(detail.value.id, modelsPayload())
     await updateTaskSubtemplateNotes(detail.value.id, notesPayload())
     await updateTaskSubtemplateReferenceImages(detail.value.id, referenceImagesPayload())
+    const storedIds = detail.value.subtemplate_ids ?? []
+    const storedSet = new Set(storedIds)
+    const nextIds = selectedSubtemplateIds.value
+    const idsChanged =
+      nextIds.length !== storedIds.length || nextIds.some((id) => !storedSet.has(id))
+    if (idsChanged) {
+      await updateTaskSubtemplateIds(detail.value.id, nextIds)
+    }
     ElMessage.success('任务已保存')
     await initialize()
   } catch (e) {
@@ -1368,7 +1381,7 @@ onBeforeUnmount(() => {
             <span class="section-count">
               {{ isCreate
                 ? `已选 ${selectedSubtemplateIds.length} / 共 ${subtemplateRows.length} 张`
-                : `共 ${subtemplateRows.length} 张（已选 ${detail?.image_count ?? 0} 张）`
+                : `共 ${subtemplateRows.length} 张（已选 ${selectedSubtemplateIds.length} 张）`
               }}
             </span>
             <el-button
@@ -1474,29 +1487,38 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column v-if="isCreate" label="开关" width="88" align="center">
+        <el-table-column v-if="isCreate || detail" width="88" align="center">
           <template #header>
-            <el-checkbox
-              :model-value="allSelected"
-              :indeterminate="partiallySelected"
-              @change="toggleAllSubtemplates"
-            >
-              开关
-            </el-checkbox>
+            <template v-if="isCreate">
+              <el-checkbox
+                :model-value="allSelected"
+                :indeterminate="partiallySelected"
+                @change="toggleAllSubtemplates"
+              >
+                开关
+              </el-checkbox>
+            </template>
+            <span v-else>开关</span>
           </template>
-          <template #default="{ row }">
-            <el-checkbox v-if="row.id" v-model="selected[row.id]" />
+          <template #default="{ row, $index }">
+            <el-checkbox
+              v-if="row.id"
+              v-model="selected[row.id]"
+              :disabled="!isCreate && Boolean(resultFor(row, $index))"
+            />
             <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column label="MSKU" width="120">
-          <template #default>
-            <span>{{ isCreate ? createForm.msku || '—' : detail?.msku || '—' }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-else>{{ detail?.msku || '—' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="递交人" width="90">
-          <template #default>
-            <span>{{ isCreate ? userStore.name : (detail?.submitter_name || detail?.creator_name || '—') }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-else>{{ detail?.submitter_name || detail?.creator_name || '—' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="当前状态" width="100" align="center">
@@ -1514,8 +1536,9 @@ onBeforeUnmount(() => {
           </template>
         </el-table-column>
         <el-table-column label="图片数量" width="84" align="center">
-          <template #default>
-            <span>{{ isCreate ? imageCount : (detail?.image_count || subtemplateRows.length) }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-else>{{ selectedSubtemplateIds.length || subtemplateRows.length }}</span>
           </template>
         </el-table-column>
         <el-table-column label="实际成本" width="100" align="center">
@@ -1528,29 +1551,33 @@ onBeforeUnmount(() => {
           </template>
         </el-table-column>
         <el-table-column label="递交时间" width="140" align="center">
-          <template #default>
-            <span>{{ isCreate ? '—' : formatDateTime(detail?.created_at) }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-else>{{ formatDateTime(detail?.created_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="生成时间" width="140" align="center">
-          <template #default>
-            <span>{{ isCreate ? '—' : formatDateTime(detail?.started_at) }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-else>{{ formatDateTime(detail?.started_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="结束时间" width="140" align="center">
-          <template #default>
-            <span>{{ isCreate ? '—' : formatDateTime(detail?.completed_at) }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-else>{{ formatDateTime(detail?.completed_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="等待时间" width="100" align="center">
-          <template #default>
-            <span>{{ isCreate || !detail ? '—' : waitText(detail) }}</span>
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row) || !detail">—</span>
+            <span v-else>{{ waitText(detail) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="模型" width="220">
           <template #default="{ row }">
             <el-select
-              v-if="row.id"
+              v-if="row.id && !isInactiveRow(row)"
               v-model="rowModels[row.id]"
               filterable
               class="row-model-select"
@@ -1562,6 +1589,7 @@ onBeforeUnmount(() => {
                 :label="item.label"
               />
             </el-select>
+            <span v-else-if="isInactiveRow(row)">—</span>
             <span v-else>{{ formatDoubaoModelLabel(createForm.model || detail?.model) }}</span>
           </template>
         </el-table-column>
@@ -1719,7 +1747,7 @@ onBeforeUnmount(() => {
 
 .base-info-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1px;
   background: #e6e8eb;
   border: 1px solid #e6e8eb;
@@ -1831,7 +1859,7 @@ onBeforeUnmount(() => {
   overflow: visible;
 
   :deep(.el-table__row) {
-    height: 196px;
+    height: 160px;
   }
 
   :deep(.row-inactive) {
@@ -1888,7 +1916,7 @@ onBeforeUnmount(() => {
 
   :deep(.el-textarea__inner) {
     width: 100%;
-    min-height: 164px;
+    min-height: 128px;
   }
 }
 
