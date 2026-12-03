@@ -29,6 +29,7 @@ interface RailEntry {
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const companyLogoUrl = `${import.meta.env.BASE_URL}company-logo.png`
 
 const railDefinitions: RailEntry[] = [
   {
@@ -162,7 +163,7 @@ async function handleCommand(command: string) {
   <div class="admin-layout">
     <aside class="sidebar-rail">
       <div class="rail-logo">
-        <span class="logo-badge">AI</span>
+        <img :src="companyLogoUrl" alt="公司 Logo" class="logo-image" />
       </div>
       <nav class="rail-nav">
         <button
@@ -262,17 +263,11 @@ async function handleCommand(command: string) {
   justify-content: center;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 
-  .logo-badge {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
-    background: #1467e8;
-    color: #fff;
-    font-size: 11px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .logo-image {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    display: block;
   }
 }
 
