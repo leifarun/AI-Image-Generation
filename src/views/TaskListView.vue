@@ -702,7 +702,7 @@ const gridOptions = reactive<VxeGridProps>({
   cellClassName: ({ column }) => (column.title === '图片' ? 'col-image-cell' : ''),
   height: gridHeight.value,
   minHeight: 320,
-  rowConfig: { keyField: 'id' },
+  rowConfig: { keyField: 'id', height: 48 },
   checkboxConfig: { reserve: true, highlight: true },
   columnConfig: { resizable: true },
   columns: [
