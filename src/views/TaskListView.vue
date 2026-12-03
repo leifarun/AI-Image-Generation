@@ -1718,6 +1718,9 @@ watch(isProductMode, async () => {
 .product-result-thumb {
   width: 36px;
   height: 36px;
+  display: block;
+  margin: 0 auto;
+  vertical-align: top;
   border: 1px solid #ebeef5;
   border-radius: 4px;
   cursor: zoom-in;
