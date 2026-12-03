@@ -32,9 +32,9 @@ import {
 } from '@/api/settings'
 import { useUserStore } from '@/stores/user'
 import {
+  diffMs,
   formatDateTime,
   formatDurationMs,
-  waitDurationMs,
   avgGenerationMs
 } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
@@ -94,9 +94,7 @@ const pendingReferenceRowId = ref<string | null>(null)
 let resizeHintTimer: ReturnType<typeof setTimeout> | null = null
 let removeResizeListeners: (() => void) | null = null
 let taskPollTimer: ReturnType<typeof setTimeout> | null = null
-let nowTimer: ReturnType<typeof setInterval> | null = null
 let detailRefreshInFlight = false
-const nowTick = ref(Date.now())
 const workspaceRef = ref<HTMLElement>()
 let stickyResizeObserver: ResizeObserver | null = null
 
@@ -815,22 +813,28 @@ function openRowPrompt(row: unknown, index: number): void {
   showPrompt.value = true
 }
 
-function waitText(row: {
-  created_at: string
-  completed_at: string | null
-  display_status?: string
-  status?: string
+function firstGenerationText(row: {
+  first_started_at: string | null
+  first_completed_at: string | null
 }): string {
-  const isWaiting = (row.display_status || row.status) === 'waiting'
-  return formatDurationMs(waitDurationMs(row.created_at, row.completed_at, nowTick.value, isWaiting))
+  return formatDurationMs(diffMs(row.first_started_at, row.first_completed_at))
 }
 
-function avgText(row: {
-  started_at: string | null
-  completed_at: string | null
+function firstQueueText(row: {
+  created_at: string
+  first_completed_at: string | null
+}): string {
+  return formatDurationMs(diffMs(row.created_at, row.first_completed_at))
+}
+
+function firstAverageText(row: {
+  first_started_at: string | null
+  first_completed_at: string | null
   image_count: number
 }): string {
-  return formatDurationMs(avgGenerationMs(row.started_at, row.completed_at, row.image_count))
+  return formatDurationMs(
+    avgGenerationMs(row.first_started_at, row.first_completed_at, row.image_count)
+  )
 }
 
 async function handleDeleteTask() {
@@ -1061,9 +1065,6 @@ async function handleRetryRow(row: unknown) {
 watch(taskId, initialize, { immediate: true })
 
 onMounted(() => {
-  nowTimer = setInterval(() => {
-    nowTick.value = Date.now()
-  }, 1000)
   void nextTick(updateStickyOffsets)
   if (typeof ResizeObserver !== 'undefined') {
     stickyResizeObserver = new ResizeObserver(() => updateStickyOffsets())
@@ -1074,14 +1075,18 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
-  if (nowTimer) clearInterval(nowTimer)
   stickyResizeObserver?.disconnect()
   removeResizeListeners?.()
 })
 </script>
 
 <template>
-  <div ref="workspaceRef" v-loading="loading" class="task-workspace">
+  <div
+    ref="workspaceRef"
+    v-loading="loading"
+    class="task-workspace"
+    :class="{ 'detail-workspace': !isCreate }"
+  >
     <div class="detail-toolbar">
       <el-button size="small" @click="router.push('/tasks')">返回列表</el-button>
       <span class="title">{{ isCreate ? '新建生成任务' : '任务详情' }}</span>
@@ -1184,7 +1189,7 @@ onBeforeUnmount(() => {
       </el-form>
     </el-card>
 
-    <el-card v-else-if="detail" shadow="never" class="section-card">
+    <el-card v-else-if="detail" shadow="never" class="section-card base-info-card">
       <template #header><span class="section-title">基础内容</span></template>
       <div class="base-info-grid">
         <div class="base-info-cell">
@@ -1228,24 +1233,24 @@ onBeforeUnmount(() => {
           <span class="bi-value">{{ detail.image_count || subtemplateRows.length }}</span>
         </div>
         <div class="base-info-cell">
-          <span class="bi-label">递交时间</span>
+          <span class="bi-label">首次创建时间</span>
           <span class="bi-value">{{ formatDateTime(detail.created_at) }}</span>
         </div>
         <div class="base-info-cell">
-          <span class="bi-label">生成时间</span>
-          <span class="bi-value">{{ formatDateTime(detail.started_at) }}</span>
+          <span class="bi-label">首次结束时间</span>
+          <span class="bi-value">{{ formatDateTime(detail.first_completed_at) }}</span>
         </div>
         <div class="base-info-cell">
-          <span class="bi-label">结束时间</span>
-          <span class="bi-value">{{ formatDateTime(detail.completed_at) }}</span>
+          <span class="bi-label">首次生成耗时</span>
+          <span class="bi-value">{{ firstGenerationText(detail) }}</span>
         </div>
         <div class="base-info-cell">
-          <span class="bi-label">等待时间</span>
-          <span class="bi-value">{{ waitText(detail) }}</span>
+          <span class="bi-label">首次排队耗时</span>
+          <span class="bi-value">{{ firstQueueText(detail) }}</span>
         </div>
         <div class="base-info-cell">
           <span class="bi-label">平均生成时间</span>
-          <span class="bi-value">{{ avgText(detail) }}</span>
+          <span class="bi-value">{{ firstAverageText(detail) }}</span>
         </div>
         <div class="base-info-cell">
           <span class="bi-label">操作</span>
@@ -1256,7 +1261,7 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <el-card v-if="isCreate || detail" shadow="never" class="section-card">
+    <el-card v-if="isCreate || detail" shadow="never" class="section-card competitor-card">
       <template #header>
         <div class="section-head collapsible-head" @click="productPanelOpen = !productPanelOpen">
           <el-icon class="collapse-icon">
@@ -1550,28 +1555,28 @@ onBeforeUnmount(() => {
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="递交时间" width="140" align="center">
+        <el-table-column label="首次创建时间" width="140" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else>{{ formatDateTime(detail?.created_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="生成时间" width="140" align="center">
+        <el-table-column label="首次结束时间" width="140" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
-            <span v-else>{{ formatDateTime(detail?.started_at) }}</span>
+            <span v-else>{{ formatDateTime(detail?.first_completed_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="结束时间" width="140" align="center">
-          <template #default="{ row }">
-            <span v-if="isCreate || isInactiveRow(row)">—</span>
-            <span v-else>{{ formatDateTime(detail?.completed_at) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="等待时间" width="100" align="center">
+        <el-table-column label="首次生成耗时" width="110" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row) || !detail">—</span>
-            <span v-else>{{ waitText(detail) }}</span>
+            <span v-else>{{ firstGenerationText(detail) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="首次排队耗时" width="110" align="center">
+          <template #default="{ row }">
+            <span v-if="isCreate || isInactiveRow(row) || !detail">—</span>
+            <span v-else>{{ firstQueueText(detail) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="模型" width="220">
@@ -1661,6 +1666,20 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 12px;
   min-height: 300px;
+}
+
+.detail-workspace {
+  .subtemplate-card {
+    order: 1;
+  }
+
+  .base-info-card {
+    order: 2;
+  }
+
+  .competitor-card {
+    order: 3;
+  }
 }
 
 .detail-toolbar {

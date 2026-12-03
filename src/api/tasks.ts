@@ -35,6 +35,8 @@ export interface TaskRow {
   updated_at: string
   started_at: string | null
   completed_at: string | null
+  first_started_at: string | null
+  first_completed_at: string | null
   first_result_image: string | null
   result_image_paths?: string[] | null
   /** 关联查询得到的模板名与提交人姓名 */
