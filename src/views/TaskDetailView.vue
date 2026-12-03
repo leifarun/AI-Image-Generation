@@ -1189,7 +1189,7 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <el-card v-if="isCreate || detail" shadow="never" class="section-card subtemplate-card">
+    <el-card v-if="isCreate || detail" shadow="never" class="section-card">
       <template #header>
         <div class="section-head collapsible-head" @click="productPanelOpen = !productPanelOpen">
           <el-icon class="collapse-icon">
@@ -1306,7 +1306,7 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <el-card v-if="isCreate || detail" shadow="never" class="section-card">
+    <el-card v-if="isCreate || detail" shadow="never" class="section-card subtemplate-card">
       <template #header>
         <div class="section-head">
           <span>图片清单明细</span>
