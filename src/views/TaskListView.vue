@@ -2,7 +2,14 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleClose, DocumentCopy, Download, Search, Setting } from '@element-plus/icons-vue'
+import {
+  Calendar,
+  CircleClose,
+  DocumentCopy,
+  Download,
+  Search,
+  Setting
+} from '@element-plus/icons-vue'
 import type { VxeGridProps, VxeGridInstance } from 'vxe-table'
 import dayjs from 'dayjs'
 import {
@@ -936,7 +943,8 @@ watch(isProductMode, async () => {
               <el-date-picker
                 v-model="filters.dateRange"
                 type="daterange"
-                range-separator="至"
+                range-separator="-"
+                :prefix-icon="Calendar"
                 start-placeholder="开始日期"
                 end-placeholder="结束日期"
                 value-format="YYYY-MM-DD"
@@ -1286,7 +1294,13 @@ watch(isProductMode, async () => {
 }
 
 .table-card :deep(.vxe-body--column) {
+  height: 48px !important;
   padding: 6px 0;
+  box-sizing: border-box;
+}
+
+.table-card :deep(.vxe-body--row) {
+  height: 48px !important;
 }
 
 .table-card :deep(.vxe-body--column .vxe-cell) {
