@@ -15,6 +15,8 @@ const loading = ref(false)
 const list = ref<SopTemplateRow[]>([])
 
 const dialogVisible = ref(false)
+const instructionPreviewVisible = ref(false)
+const instructionPreviewRow = ref<SopTemplateRow | null>(null)
 const expandedKeys = ref<string[]>([])
 const dialogMode = ref<'create' | 'edit' | 'create_child' | 'edit_child'>('create')
 const editingId = ref<string | null>(null)
@@ -180,30 +182,16 @@ function insertPlaceholder(
   form[target] += key
 }
 
-const previewSamples: Record<string, string> = {
-  '{{图片数量}}': '3',
-  '{{竞品图片}}': '[示例竞品图片 1]\n[示例竞品图片 2]',
-  '{{竞品标题}}': '示例竞品标题（Demo Competitor Title）',
-  '{{竞品品牌名}}': '示例竞品品牌',
-  '{{竞品五点描述}}': '1. 示例卖点一\n2. 示例卖点二\n3. 示例卖点三',
-  '{{竞品卖点补充}}': '示例补充卖点',
-  '{{违禁词合规红线}}': '[示例合规要求]',
-  '{{竞品资料}}': '[完整竞品资料示例]',
-  '{{自定义要求}}': '[本张图的自定义要求]',
-  '{{纠正参考图}}': '[本张图的纠正参考图]',
-  '{{子模板内容}}': '【示例子模板】\n[当前子模板的具体要求]'
-}
+const instructionPreviewTitle = computed(
+  () => `指令预览${instructionPreviewRow.value ? ` - ${instructionPreviewRow.value.name}` : ''}`
+)
+const instructionPreviewContent = computed(() => instructionPreviewRow.value?.content ?? '')
 
-function renderPreview(text: string): string {
-  let out = text || ''
-  for (const [key, value] of Object.entries(previewSamples)) {
-    out = out.split(key).join(value)
-  }
-  return out || '（填写内容后显示预览）'
+function openInstructionPreview(source: unknown) {
+  const row = source as SopTemplateRow
+  instructionPreviewRow.value = row
+  instructionPreviewVisible.value = true
 }
-
-const contentPreview = computed(() => renderPreview(form.content))
-const redlinePreview = computed(() => renderPreview(form.compliance_redlines))
 
 async function handleSubmit() {
   await formRef.value.validate()
@@ -315,7 +303,18 @@ onMounted(load)
 
         <el-table-column label="指令内容" min-width="320">
           <template #default="{ row }">
-            <span class="content-preview" :title="row.content">{{ row.content }}</span>
+            <div class="content-cell">
+              <span class="content-preview" :title="row.content">{{ row.content }}</span>
+              <el-button
+                link
+                type="primary"
+                size="small"
+                class="content-preview-btn"
+                @click.stop="openInstructionPreview(row)"
+              >
+                预览
+              </el-button>
+            </div>
           </template>
         </el-table-column>
 
@@ -395,10 +394,6 @@ onMounted(load)
               {{ p.key }}
             </el-tag>
           </div>
-          <div v-if="redlinePreview" class="preview-box">
-            <span class="ph-label">实时预览：</span>
-            <pre>{{ redlinePreview }}</pre>
-          </div>
         </el-form-item>
 
         <el-form-item label="指令内容" prop="content">
@@ -427,10 +422,6 @@ onMounted(load)
           >
             母模板包含子模板时，请在需要的位置插入「子模板内容」变量
           </div>
-          <div v-if="contentPreview" class="preview-box">
-            <span class="ph-label">实时预览：</span>
-            <pre>{{ contentPreview }}</pre>
-          </div>
         </el-form-item>
 
         <el-form-item v-if="!isChildMode && !isMotherTemplate" label="生成张数">
@@ -457,6 +448,21 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="instructionPreviewVisible"
+      :title="instructionPreviewTitle"
+      width="720px"
+      align-center
+      class="instruction-preview-dialog"
+    >
+      <div class="instruction-preview-body">
+        <pre>{{ instructionPreviewContent }}</pre>
+      </div>
+      <template #footer>
+        <el-button @click="instructionPreviewVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -467,7 +473,15 @@ onMounted(load)
   justify-content: space-between;
 }
 
+.content-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .content-preview {
+  flex: 1;
+  min-width: 0;
   max-width: 100%;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -477,6 +491,31 @@ onMounted(load)
   vertical-align: middle;
   white-space: normal;
   word-break: break-word;
+}
+
+.content-preview-btn {
+  flex-shrink: 0;
+  margin-top: -1px;
+}
+
+.instruction-preview-body {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: #f5f7fa;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  scrollbar-gutter: stable;
+
+  pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #303133;
+    font-family: inherit;
+  }
 }
 
 .role-tag {
@@ -517,31 +556,6 @@ onMounted(load)
   }
 }
 
-.preview-box {
-  margin-top: 8px;
-  padding: 10px 12px;
-  max-height: 220px;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  background: #f5f7fa;
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-
-  .ph-label {
-    font-size: 12px;
-    color: #909399;
-  }
-
-  pre {
-    margin: 6px 0 0;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-size: 12px;
-    line-height: 1.6;
-    color: #606266;
-  }
-}
-
 :global(.sop-template-dialog) {
   display: flex;
   flex-direction: column;
@@ -565,28 +579,24 @@ onMounted(load)
   background: #fff;
 }
 
-:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar),
-:global(.sop-template-dialog .preview-box::-webkit-scrollbar) {
+:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar) {
   width: 14px;
   height: 14px;
 }
 
-:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar-track),
-:global(.sop-template-dialog .preview-box::-webkit-scrollbar-track) {
+:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar-track) {
   background: #f2f3f5;
   border-radius: 7px;
 }
 
-:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar-thumb),
-:global(.sop-template-dialog .preview-box::-webkit-scrollbar-thumb) {
+:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar-thumb) {
   min-height: 48px;
   background: #b1b3b8;
   border: 3px solid #f2f3f5;
   border-radius: 7px;
 }
 
-:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar-thumb:hover),
-:global(.sop-template-dialog .preview-box::-webkit-scrollbar-thumb:hover) {
+:global(.sop-template-dialog .el-dialog__body::-webkit-scrollbar-thumb:hover) {
   background: #909399;
 }
 
