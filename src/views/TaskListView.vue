@@ -2,7 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleClose, DocumentCopy, Download, Plus, Search, Setting } from '@element-plus/icons-vue'
+import { CircleClose, DocumentCopy, Download, Search, Setting } from '@element-plus/icons-vue'
 import type { VxeGridProps, VxeGridInstance } from 'vxe-table'
 import dayjs from 'dayjs'
 import {
@@ -706,9 +706,9 @@ const gridOptions = reactive<VxeGridProps>({
   checkboxConfig: { reserve: true, highlight: true },
   columnConfig: { resizable: true },
   columns: [
-    { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
-    { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-    { field: 'image_summary', title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+    { type: 'checkbox', width: 28, fixed: 'left', align: 'center', headerAlign: 'center' },
+    { type: 'seq', width: 40, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
+    { field: 'image_summary', title: '图片', width: 80, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
     { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
     { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
     {
@@ -741,10 +741,10 @@ const gridOptions = reactive<VxeGridProps>({
 })
 
 const productColumns: VxeGridProps['columns'] = [
-  { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
-  { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-  { field: 'image_summary', title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
-  { field: 'msku', title: 'MSKU', width: 120, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
+  { type: 'checkbox', width: 28, fixed: 'left', align: 'center', headerAlign: 'center' },
+  { type: 'seq', width: 40, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
+  { field: 'image_summary', title: '图片', width: 80, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+  { field: 'msku', title: 'MSKU', width: 140, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
   { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
   { field: 'status', title: '当前状态', width: 96, slots: { default: 'status' } },
   { field: 'progress_summary', title: '进度', width: 78, slots: { default: 'progress' } },
@@ -752,7 +752,7 @@ const productColumns: VxeGridProps['columns'] = [
   { field: 'marketplace', title: '竞品站点', width: 96 },
   { field: 'product_summary', title: '竞品资料', width: 240, slots: { default: 'product' } },
   { field: 'actual_cost_summary', title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
-  { field: 'created_at', title: '首次创建日期', width: 120, formatter: ({ cellValue }) => formatDate(cellValue) },
+  { field: 'created_at', title: '首次创建日期', width: 140, formatter: ({ cellValue }) => formatDate(cellValue) },
   { field: 'image_count', title: '图片数量', width: 84 },
   { field: 'aplus_count', title: 'A+数量', width: 80, align: 'center', formatter: ({ row }) => String(assetCount(row, 'aplus')) },
   { field: 'video_count', title: '视频数量', width: 80, align: 'center', formatter: ({ row }) => String(assetCount(row, 'video')) },
@@ -779,146 +779,158 @@ watch(isProductMode, async () => {
   <div class="task-list">
     <el-card ref="tableCardRef" shadow="never" class="table-card">
       <div ref="tableToolbarRef" class="table-toolbar">
-        <el-button
-          v-if="isProductMode"
-          type="primary"
-          class="add-product-button"
-          :icon="Plus"
-          @click="router.push('/products/new')"
-        >
-          添加产品
-        </el-button>
-        <el-select v-model="filters.searchField" class="search-field-filter">
-          <el-option value="asin" label="竞品ASIN" />
-          <el-option value="msku" label="MSKU" />
-          <el-option value="brand_name" label="竞品品牌" />
-          <el-option value="product_title" label="产品标题" />
-        </el-select>
-        <el-select v-model="filters.matchMode" class="match-mode-filter">
-          <el-option value="exact" label="精确" />
-          <el-option value="fuzzy" label="模糊" />
-        </el-select>
-        <div class="search-with-batch">
-          <div class="search-box">
-            <el-input
-              v-model="filters.keyword"
-              class="asin-input"
-              :placeholder="searchPlaceholder"
-              @keyup.enter="handleSearch"
-            >
-              <template #suffix>
-                <el-icon
-                  v-if="filters.keyword"
-                  class="clear-icon"
-                  title="清空"
-                  @click.stop="filters.keyword = ''"
-                >
-                  <CircleClose />
-                </el-icon>
-                <el-button
-                  class="search-submit-button"
-                  link
-                  :icon="Search"
-                  title="搜索"
-                  @click="handleSearch"
+        <div class="filter-region">
+          <div class="filter-row filter-row-primary">
+            <div class="status-wrap">
+              <el-select
+                v-model="filters.status"
+                placeholder="状态"
+                clearable
+                class="status-filter"
+              >
+                <el-option
+                  v-for="o in TASK_STATUS_LIST"
+                  :key="o.value"
+                  :value="o.value"
+                  :label="o.label"
                 />
-              </template>
-            </el-input>
+              </el-select>
+            </div>
+
+            <el-select
+              v-model="filters.marketplace"
+              placeholder="站点"
+              clearable
+              filterable
+              class="marketplace-filter"
+            >
+              <el-option
+                v-for="o in MARKETPLACE_OPTIONS"
+                :key="o.code"
+                :value="o.code"
+                :label="formatMarketplaceLabel(o.code)"
+              />
+            </el-select>
+
+            <el-select
+              v-if="isProductMode"
+              v-model="filters.assetType"
+              placeholder="生成内容"
+              clearable
+              class="asset-type-filter"
+            >
+              <el-option value="image" label="图片" />
+              <el-option value="aplus" label="A+" />
+              <el-option value="video" label="视频" />
+            </el-select>
+
+            <el-input
+              v-if="!isProductMode"
+              v-model="filters.brand"
+              class="brand-filter"
+              placeholder="竞品品牌"
+              clearable
+              @keyup.enter="handleSearch"
+            />
+
+            <el-input
+              v-model="filters.creator"
+              class="creator-filter"
+              placeholder="递交人"
+              clearable
+              @keyup.enter="handleSearch"
+            />
+
+            <div class="date-wrap" :class="{ 'product-date-wrap': isProductMode }">
+              <el-date-picker
+                v-model="filters.dateRange"
+                type="daterange"
+                range-separator="至"
+                :start-placeholder="isProductMode ? '首次创建时间' : '开始日期'"
+                end-placeholder="结束日期"
+                value-format="YYYY-MM-DD"
+                class="date-filter"
+              />
+            </div>
           </div>
-          <el-tooltip v-if="isProductMode" content="批量搜索（最多 1000 条 MSKU）">
-            <el-button
-              class="batch-search-button"
-              :icon="DocumentCopy"
-              @click="openBatchSearch"
-            />
-          </el-tooltip>
+
+          <div class="filter-row filter-row-search">
+            <el-select v-model="filters.searchField" class="search-field-filter">
+              <el-option value="asin" label="竞品ASIN" />
+              <el-option value="msku" label="MSKU" />
+              <el-option value="brand_name" label="竞品品牌" />
+              <el-option value="product_title" label="产品标题" />
+            </el-select>
+            <el-select v-model="filters.matchMode" class="match-mode-filter">
+              <el-option value="exact" label="精确" />
+              <el-option value="fuzzy" label="模糊" />
+            </el-select>
+            <div class="search-with-batch">
+              <div class="search-box">
+                <el-input
+                  v-model="filters.keyword"
+                  class="asin-input"
+                  :placeholder="searchPlaceholder"
+                  @keyup.enter="handleSearch"
+                >
+                  <template #suffix>
+                    <el-icon
+                      v-if="filters.keyword"
+                      class="clear-icon"
+                      title="清空"
+                      @click.stop="filters.keyword = ''"
+                    >
+                      <CircleClose />
+                    </el-icon>
+                    <el-button
+                      class="search-submit-button"
+                      link
+                      :icon="Search"
+                      title="搜索"
+                      @click="handleSearch"
+                    />
+                  </template>
+                </el-input>
+              </div>
+              <el-tooltip v-if="isProductMode" content="批量搜索（最多 1000 条 MSKU）">
+                <el-button
+                  class="batch-search-button"
+                  :icon="DocumentCopy"
+                  @click="openBatchSearch"
+                />
+              </el-tooltip>
+            </div>
+            <el-button class="reset-button" @click="handleReset">重置</el-button>
+          </div>
         </div>
 
-        <div class="status-wrap">
-          <el-select
-            v-model="filters.status"
-            placeholder="状态"
-            clearable
-            class="status-filter"
+        <div class="action-bar">
+          <el-button
+            v-if="isProductMode"
+            type="primary"
+            class="add-product-button"
+            @click="router.push('/products/new')"
           >
-            <el-option v-for="o in TASK_STATUS_LIST" :key="o.value" :value="o.value" :label="o.label" />
-          </el-select>
-        </div>
-
-        <el-select
-          v-model="filters.marketplace"
-          placeholder="站点"
-          clearable
-          filterable
-          class="marketplace-filter"
-        >
-          <el-option
-            v-for="o in MARKETPLACE_OPTIONS"
-            :key="o.code"
-            :value="o.code"
-            :label="formatMarketplaceLabel(o.code)"
-          />
-        </el-select>
-
-        <el-select
-          v-if="isProductMode"
-          v-model="filters.assetType"
-          placeholder="生成内容"
-          clearable
-          class="asset-type-filter"
-        >
-          <el-option value="image" label="图片" />
-          <el-option value="aplus" label="A+" />
-          <el-option value="video" label="视频" />
-        </el-select>
-
-        <el-input
-          v-if="!isProductMode"
-          v-model="filters.brand"
-          class="brand-filter"
-          placeholder="竞品品牌"
-          clearable
-          @keyup.enter="handleSearch"
-        />
-
-        <el-input
-          v-model="filters.creator"
-          class="creator-filter"
-          placeholder="递交人"
-          clearable
-          @keyup.enter="handleSearch"
-        />
-
-        <div class="date-wrap" :class="{ 'product-date-wrap': isProductMode }">
-          <el-date-picker
-            v-model="filters.dateRange"
-            type="daterange"
-            range-separator="至"
-            :start-placeholder="isProductMode ? '首次创建时间' : '开始日期'"
-            end-placeholder="结束日期"
-            value-format="YYYY-MM-DD"
-            class="date-filter"
-          />
-        </div>
-
-        <el-button class="reset-button" @click="handleReset">重置</el-button>
-        <div class="toolbar-actions">
-          <el-tooltip content="列配置">
-            <el-button
-              circle
-              class="column-config-button"
-              :icon="Setting"
-              @click="columnConfigVisible = true"
-            />
-          </el-tooltip>
-          <el-tooltip content="自定义导出">
-            <el-button
-              circle
-              class="export-button"
-              :icon="Download"
-              @click="openExportDialog"
-            />
-          </el-tooltip>
+            添加产品
+          </el-button>
+          <div class="toolbar-actions">
+            <el-tooltip content="列配置">
+              <el-button
+                circle
+                class="column-config-button"
+                :icon="Setting"
+                @click="columnConfigVisible = true"
+              />
+            </el-tooltip>
+            <el-tooltip content="自定义导出">
+              <el-button
+                circle
+                class="export-button"
+                :icon="Download"
+                @click="openExportDialog"
+              />
+            </el-tooltip>
+          </div>
         </div>
       </div>
 
@@ -1233,21 +1245,90 @@ watch(isProductMode, async () => {
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    padding: 0;
   }
 }
 
+.table-card :deep(.vxe-grid) {
+  margin: 0 12px 10px;
+}
+
+.table-card :deep(.vxe-table--header-wrapper),
+.table-card :deep(.vxe-header--row),
+.table-card :deep(.vxe-header--column) {
+  height: 40px;
+}
+
+.table-card :deep(.vxe-header--column) {
+  padding: 0;
+}
+
+.table-card :deep(.vxe-body--column) {
+  padding: 6px 0;
+}
+
+.table-card :deep(.vxe-body--column .vxe-cell) {
+  padding: 0 8px;
+  line-height: 18px;
+}
+
+.table-card :deep(.vxe-body--column.col--checkbox .vxe-cell) {
+  padding: 0 0 0 3px;
+}
+
 .table-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 10px;
+  display: block;
   flex-shrink: 0;
+}
+
+.filter-region {
+  padding: 10px 0 2px 20px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  height: 38px;
+}
+
+.action-bar {
+  display: flex;
+  align-items: flex-start;
+  min-height: 46px;
+  padding: 8px 12px 0;
+}
+
+.table-toolbar {
+  :deep(.el-input__wrapper),
+  :deep(.el-select__wrapper),
+  :deep(.el-date-editor) {
+    min-height: 30px;
+    height: 30px;
+  }
+
+  :deep(.el-input__inner),
+  :deep(.el-range-input) {
+    font-size: 12px;
+  }
+
+  :deep(.el-button:not(.is-link)) {
+    height: 30px;
+    padding: 5px 10px;
+    border-radius: 15px;
+  }
+
+  :deep(.el-button.is-circle) {
+    width: 30px;
+    min-width: 30px;
+    padding: 5px;
+  }
 }
 
 .search-box {
   position: relative;
-  width: min(280px, 100%);
+  width: 260px;
+  max-width: 100%;
 }
 
 .search-with-batch {
@@ -1262,18 +1343,18 @@ watch(isProductMode, async () => {
 }
 
 .batch-search-button {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
 }
 
 .search-field-filter {
-  width: 110px;
+  width: 80px;
   flex-shrink: 0;
 }
 
 .match-mode-filter {
-  width: 88px;
+  width: 70px;
   flex-shrink: 0;
 }
 
@@ -1314,28 +1395,28 @@ watch(isProductMode, async () => {
 }
 
 .status-wrap {
-  width: 130px;
+  width: 100px;
   flex-shrink: 0;
 }
 
 .marketplace-filter {
-  width: 120px;
+  width: 100px;
   flex-shrink: 0;
 }
 
 .asset-type-filter {
-  width: 120px;
+  width: 100px;
   flex-shrink: 0;
 }
 
 .brand-filter,
 .creator-filter {
-  width: 130px;
+  width: 100px;
   flex-shrink: 0;
 }
 
 .date-wrap {
-  width: 210px;
+  width: 236px;
   min-width: 0;
   flex-shrink: 0;
 
@@ -1354,7 +1435,7 @@ watch(isProductMode, async () => {
 }
 
 .product-date-wrap {
-  width: 250px;
+  width: 236px;
 
   :deep(.el-range-input) {
     width: 90px;
@@ -1370,7 +1451,7 @@ watch(isProductMode, async () => {
 }
 
 .add-product-button {
-  margin-right: 2px;
+  margin-right: 0;
 }
 
 .toolbar-actions {
@@ -1616,16 +1697,14 @@ watch(isProductMode, async () => {
 }
 
 @media (max-width: 1100px) {
-  .table-toolbar {
+  .filter-row {
+    height: auto;
+    min-height: 38px;
     flex-wrap: wrap;
   }
 
-  .create-button {
-    margin-left: 0;
-  }
-
   .search-box {
-    width: 300px;
+    width: 260px;
   }
 }
 </style>
