@@ -1,8 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
-import { Collection, MagicStick, Monitor, Setting, User } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Bell,
+  Close,
+  Collection,
+  MagicStick,
+  Monitor,
+  Plus,
+  QuestionFilled,
+  Setting,
+  User
+} from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 interface MenuItem {
@@ -25,6 +35,12 @@ interface RailEntry {
   adminOnly?: boolean
   disabled?: boolean
   groups?: MenuGroup[]
+}
+
+interface TopTab {
+  path: string
+  title: string
+  closable: boolean
 }
 
 const route = useRoute()
@@ -123,7 +139,66 @@ watch(
   }
 )
 
-const breadcrumb = computed(() => (route.meta.title as string) ?? '')
+const HOME_TAB: TopTab = { path: '/', title: '首页', closable: false }
+
+function loadTopTabs(): TopTab[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem('app-top-tabs') ?? '[]')
+    if (!Array.isArray(stored)) return [HOME_TAB]
+    const tabs = stored.filter(
+      (tab): tab is TopTab =>
+        Boolean(tab && typeof tab.path === 'string' && typeof tab.title === 'string')
+    )
+    return [HOME_TAB, ...tabs.filter((tab) => tab.path !== HOME_TAB.path)]
+  } catch {
+    return [HOME_TAB]
+  }
+}
+
+const topTabs = ref<TopTab[]>(loadTopTabs())
+
+function addCurrentTab() {
+  const title = route.meta.title as string | undefined
+  if (!title || route.meta.public) return
+  const path = route.fullPath
+  const existing = topTabs.value.find((tab) => tab.path === path)
+  if (existing) {
+    existing.title = title
+    return
+  }
+  topTabs.value.push({ path, title, closable: true })
+  if (topTabs.value.length > 12) {
+    const firstClosable = topTabs.value.findIndex((tab) => tab.closable)
+    if (firstClosable >= 0) topTabs.value.splice(firstClosable, 1)
+  }
+}
+
+watch(() => route.fullPath, addCurrentTab, { immediate: true })
+watch(
+  topTabs,
+  (tabs) => localStorage.setItem('app-top-tabs', JSON.stringify(tabs)),
+  { deep: true }
+)
+
+function closeTopTab(tab: TopTab) {
+  if (!tab.closable) return
+  const index = topTabs.value.findIndex((item) => item.path === tab.path)
+  if (index < 0) return
+  topTabs.value.splice(index, 1)
+  if (route.fullPath === tab.path) {
+    const fallback = topTabs.value[Math.max(0, index - 1)] ?? HOME_TAB
+    router.push(fallback.path)
+  }
+}
+
+function openTopTab(tab: TopTab) {
+  router.push(tab.path)
+}
+
+function openQuickTask() {
+  router.push('/products/new')
+}
+
 const isTaskWorkspaceRoute = computed(
   () =>
     route.name === 'task-create' ||
@@ -164,6 +239,7 @@ function isActiveMenuItem(item: MenuItem): boolean {
 async function handleCommand(command: string) {
   if (command === 'logout') {
     await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
+    localStorage.removeItem('app-top-tabs')
     userStore.logout()
     router.push('/login')
   }
@@ -226,14 +302,39 @@ async function handleCommand(command: string) {
     </aside>
 
     <div class="main-area">
-      <header class="topbar">
-        <div class="topbar-left">
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item>首页</el-breadcrumb-item>
-            <el-breadcrumb-item v-if="breadcrumb">{{ breadcrumb }}</el-breadcrumb-item>
-          </el-breadcrumb>
+      <header class="top-tabbar">
+        <div class="tabs-view">
+          <button
+            v-for="tab in topTabs"
+            :key="tab.path"
+            class="top-tab"
+            :class="{ 'is-active': route.fullPath === tab.path }"
+            @click="openTopTab(tab)"
+          >
+            <span class="top-tab-title">{{ tab.title }}</span>
+            <el-icon
+              v-if="tab.closable"
+              class="top-tab-close"
+              @click.stop="closeTopTab(tab)"
+            >
+              <Close />
+            </el-icon>
+          </button>
+          <button class="add-tab-button" title="新建产品" @click="openQuickTask">
+            <el-icon><Plus /></el-icon>
+          </button>
         </div>
-        <div class="topbar-right">
+        <div class="tabbar-right">
+          <button class="ai-assistant-button" @click="ElMessage.info('AI 助手功能待开发')">
+            <el-icon><MagicStick /></el-icon>
+            <span>AI助手</span>
+          </button>
+          <button class="tabbar-icon-button" title="帮助" @click="ElMessage.info('帮助文档待补充')">
+            <el-icon><QuestionFilled /></el-icon>
+          </button>
+          <button class="tabbar-icon-button" title="通知">
+            <el-icon><Bell /></el-icon>
+          </button>
           <el-dropdown @command="handleCommand">
             <span class="user-entry">
               <span class="avatar">{{ userStore.name.slice(0, 1) || '?' }}</span>
@@ -423,38 +524,149 @@ async function handleCommand(command: string) {
   min-width: 0;
 }
 
-.topbar {
-  height: 48px;
-  background: #fff;
-  border-bottom: 1px solid #e4e7ed;
+.top-tabbar {
+  height: 38px;
+  background: #252c38;
+  border-bottom: 1px solid #1c222b;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.tabs-view {
+  min-width: 0;
+  flex: 1;
+  height: 38px;
+  display: flex;
+  align-items: flex-end;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.top-tab {
+  height: 32px;
+  min-width: 86px;
+  max-width: 180px;
+  padding: 0 10px;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: #c5ced9;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 16px;
-  flex-shrink: 0;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
 
-  .user-entry {
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+
+  &.is-active {
+    background: #fff;
+    color: #303133;
+  }
+}
+
+.top-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-tab-close {
+  flex-shrink: 0;
+  font-size: 12px;
+
+  &:hover {
+    color: #e34d59;
+  }
+}
+
+.add-tab-button {
+  width: 40px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: #d2dae4;
+  cursor: pointer;
+  font-size: 16px;
+
+  &:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.tabbar-right {
+  height: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.ai-assistant-button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px;
+  background: #1f65b7;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tabbar-icon-button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d2dae4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.user-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+
+  .avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--brand-color);
+    color: #fff;
+    font-size: 12px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    cursor: pointer;
+    justify-content: center;
+  }
 
-    .avatar {
-      width: 26px;
-      height: 26px;
-      border-radius: 50%;
-      background: var(--brand-color);
-      color: #fff;
-      font-size: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .username {
-      font-size: 12px;
-      color: #303133;
-    }
+  .username {
+    font-size: 12px;
+    color: #e3e9f0;
   }
 }
 
