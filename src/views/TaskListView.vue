@@ -446,6 +446,7 @@ const gridOptions = reactive<VxeGridProps>({
 })
 
 const productColumns: VxeGridProps['columns'] = [
+  { type: 'checkbox', width: 44, fixed: 'left', align: 'center', headerAlign: 'center' },
   { type: 'seq', width: 44, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
   { title: '图片', width: 64, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
   { field: 'msku', title: 'MSKU', width: 120, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
