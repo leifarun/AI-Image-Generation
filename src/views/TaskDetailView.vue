@@ -168,12 +168,28 @@ const subtemplateRows = computed<SubtemplateRow[]>(() => {
     }))
   }
   if (!detail.value) return []
-  const ids = detail.value.subtemplate_ids ?? []
-  if (ids.length) {
-    return ids.map((id, index) => {
+  // 详情页展示母模板下的全部子模板，未参与本任务的子模板也保留为空行
+  const parentId = detail.value.template_id
+  const children = parentId
+    ? templates.value
+        .filter((item) => item.parent_id === parentId)
+        .sort((a, b) => a.sort_order - b.sort_order)
+    : []
+  if (children.length) {
+    const rows: SubtemplateRow[] = children.map((child) => ({
+      key: child.id,
+      id: child.id,
+      name: child.name
+    }))
+    // 兼容历史任务：若选中了不属于当前母模板的子模板，也补成行
+    const known = new Set(rows.map((row) => row.id))
+    for (const id of detail.value.subtemplate_ids ?? []) {
+      if (known.has(id)) continue
       const tpl = templates.value.find((item) => item.id === id)
-      return { key: id, id, name: tpl?.name ?? `图${index + 1}` }
-    })
+      rows.push({ key: id, id, name: tpl?.name ?? '子模板' })
+      known.add(id)
+    }
+    return rows
   }
   const count = Math.max(1, detail.value.image_count ?? 0)
   return Array.from({ length: count }, (_, index) => ({
@@ -188,6 +204,24 @@ const selectedSubtemplateIds = computed(() =>
     .map((row) => row.id)
     .filter((id): id is string => Boolean(id && selected[id]))
 )
+
+const activeSubtemplateIdSet = computed(
+  () => new Set(detail.value?.subtemplate_ids ?? [])
+)
+
+/** 本任务未选中的子模板：仅展示空行，不展示状态/结果/操作。 */
+function isInactiveRow(row: unknown): boolean {
+  const current = row as SubtemplateRow
+  if (isCreate.value) return false
+  if (!current.id) return false
+  const ids = detail.value?.subtemplate_ids
+  if (!ids?.length) return false
+  return !activeSubtemplateIdSet.value.has(current.id)
+}
+
+function subtemplateRowClassName({ row }: { row: unknown }): string {
+  return isInactiveRow(row) ? 'row-inactive' : ''
+}
 
 const selectableRows = computed(() => subtemplateRows.value.filter((row) => Boolean(row.id)))
 const allSelected = computed(
@@ -1334,7 +1368,7 @@ onBeforeUnmount(() => {
             <span class="section-count">
               {{ isCreate
                 ? `已选 ${selectedSubtemplateIds.length} / 共 ${subtemplateRows.length} 张`
-                : `共 ${subtemplateRows.length} 张`
+                : `共 ${subtemplateRows.length} 张（已选 ${detail?.image_count ?? 0} 张）`
               }}
             </span>
             <el-button
@@ -1352,14 +1386,20 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="subtemplate-table-wrap" @mousedown="handleColumnResizeStart">
-      <el-table :data="subtemplateRows" border class="subtemplate-table" :max-height="tableMaxHeight">
+      <el-table
+        :data="subtemplateRows"
+        border
+        class="subtemplate-table"
+        :max-height="tableMaxHeight"
+        :row-class-name="subtemplateRowClassName"
+      >
         <el-table-column type="index" label="#" width="52" align="center" fixed="left" />
         <el-table-column label="图片名称" width="150" fixed="left">
           <template #default="{ row }">{{ row.name }}</template>
         </el-table-column>
         <el-table-column label="生成结果" width="205" align="center" fixed="left">
           <template #default="{ row, $index }">
-            <template v-if="isCreate">—</template>
+            <template v-if="isCreate || isInactiveRow(row)">—</template>
             <el-image
               v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               :src="resultUrls[resultFor(row, $index)!.id]"
@@ -1461,13 +1501,13 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="当前状态" width="100" align="center">
           <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
             <StatusTag v-else :status="rowStatus(row, $index)" />
           </template>
         </el-table-column>
         <el-table-column label="失败原因" width="120" show-overflow-tooltip>
           <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
               {{ rowError(row, $index) }}
             </span>
@@ -1480,7 +1520,7 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="实际成本" width="100" align="center">
           <template #default="{ row, $index }">
-            <span v-if="isCreate">—</span>
+            <span v-if="isCreate || isInactiveRow(row)">—</span>
             <span v-else-if="rowActualCost(row, $index) > 0">
               {{ formatMoney(rowActualCost(row, $index)) }}
             </span>
@@ -1539,7 +1579,7 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="操作" width="60" align="center" fixed="right">
           <template #default="{ row }">
-            <template v-if="isCreate">—</template>
+            <template v-if="isCreate || isInactiveRow(row)">—</template>
             <el-button
               v-else-if="row.id"
               link
@@ -1555,7 +1595,7 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="下载" width="60" align="center" fixed="right">
           <template #default="{ row, $index }">
-            <template v-if="isCreate">—</template>
+            <template v-if="isCreate || isInactiveRow(row)">—</template>
             <el-button
               v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               link
@@ -1794,6 +1834,11 @@ onBeforeUnmount(() => {
     height: 196px;
   }
 
+  :deep(.row-inactive) {
+    background: #fafafa;
+    color: #c0c4cc;
+  }
+
   :deep(.el-table__cell) {
     padding: 4px 0;
   }
@@ -1852,8 +1897,8 @@ onBeforeUnmount(() => {
 }
 
 .result-thumb {
-  width: 180px;
-  height: 180px;
+  width: 120px;
+  height: 120px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
 }
@@ -1895,8 +1940,8 @@ onBeforeUnmount(() => {
 }
 
 .reference-thumb {
-  width: 160px;
-  height: 160px;
+  width: 120px;
+  height: 120px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
 }
