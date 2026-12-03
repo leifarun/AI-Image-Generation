@@ -1768,6 +1768,8 @@ onBeforeUnmount(() => {
 }
 
 .subtemplate-table {
+  overflow: visible;
+
   :deep(.el-table__row) {
     height: 196px;
   }
@@ -1784,6 +1786,21 @@ onBeforeUnmount(() => {
   :deep(.el-textarea__inner) {
     line-height: 1.4;
   }
+}
+
+.subtemplate-card :deep(.el-card__body) {
+  overflow: visible;
+}
+
+.subtemplate-table :deep(.el-table__inner-wrapper) {
+  overflow: visible;
+}
+
+.subtemplate-table :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: 89px;
+  z-index: 5;
+  background: #fff;
 }
 
 .column-width-hint {
