@@ -795,69 +795,68 @@ watch(isProductMode, async () => {
               <el-option value="exact" label="精确" />
               <el-option value="fuzzy" label="模糊" />
             </el-select>
-            <div class="search-with-batch">
-              <div class="search-box">
-                <el-input
-                  v-model="filters.keyword"
-                  class="asin-input"
-                  :placeholder="searchPlaceholder"
-                  @keyup.enter="handleSearch"
-                >
-                  <template #suffix>
-                    <el-icon
-                      v-if="filters.keyword"
-                      class="clear-icon"
-                      title="清空"
-                      @click.stop="filters.keyword = ''"
-                    >
-                      <CircleClose />
-                    </el-icon>
-                    <el-button
-                      class="search-submit-button"
-                      link
-                      :icon="Search"
-                      title="搜索"
-                      @click="handleSearch"
-                    />
-                  </template>
-                </el-input>
-              </div>
-              <el-popover
-                v-if="isProductMode"
-                v-model:visible="batchSearchVisible"
-                placement="bottom-end"
-                :width="300"
-                trigger="click"
-                :show-arrow="false"
-                popper-class="batch-search-popover"
+            <div class="search-box">
+              <el-input
+                v-model="filters.keyword"
+                class="asin-input"
+                :placeholder="searchPlaceholder"
+                @keyup.enter="handleSearch"
               >
-                <template #reference>
+                <template #suffix>
+                  <el-icon
+                    v-if="filters.keyword"
+                    class="clear-icon"
+                    title="清空"
+                    @click.stop="filters.keyword = ''"
+                  >
+                    <CircleClose />
+                  </el-icon>
                   <el-button
-                    class="batch-search-button"
-                    :icon="DocumentCopy"
-                    title="批量搜索（最多 1000 条 MSKU）"
+                    class="search-submit-button"
+                    link
+                    :icon="Search"
+                    title="搜索"
+                    @click="handleSearch"
                   />
-                </template>
-                <div class="batch-search-panel">
-                  <div class="batch-search-tip">
-                    精确搜索，一行一项，最多支持 1000 行
-                  </div>
-                  <el-input
-                    v-model="batchSearchText"
-                    type="textarea"
-                    :rows="12"
-                    resize="none"
-                    class="batch-search-textarea"
-                  />
-                  <div class="batch-search-footer">
-                    <el-button link @click="clearBatchSearch">清空</el-button>
-                    <div class="batch-search-actions">
-                      <el-button @click="batchSearchVisible = false">关闭</el-button>
-                      <el-button type="primary" @click="submitBatchSearch">搜索</el-button>
+                  <el-popover
+                    v-if="isProductMode"
+                    v-model:visible="batchSearchVisible"
+                    placement="bottom-end"
+                    :width="300"
+                    trigger="click"
+                    :show-arrow="false"
+                    popper-class="batch-search-popover"
+                  >
+                    <template #reference>
+                      <el-button
+                        class="batch-search-button"
+                        link
+                        :icon="DocumentCopy"
+                        title="批量搜索（最多 1000 条 MSKU）"
+                      />
+                    </template>
+                    <div class="batch-search-panel">
+                      <div class="batch-search-tip">
+                        精确搜索，一行一项，最多支持 1000 行
+                      </div>
+                      <el-input
+                        v-model="batchSearchText"
+                        type="textarea"
+                        :rows="12"
+                        resize="none"
+                        class="batch-search-textarea"
+                      />
+                      <div class="batch-search-footer">
+                        <el-button link @click="clearBatchSearch">清空</el-button>
+                        <div class="batch-search-actions">
+                          <el-button @click="batchSearchVisible = false">关闭</el-button>
+                          <el-button type="primary" @click="submitBatchSearch">搜索</el-button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              </el-popover>
+                  </el-popover>
+                </template>
+              </el-input>
             </div>
 
             <div class="status-wrap">
@@ -1339,15 +1338,8 @@ watch(isProductMode, async () => {
 
 .search-box {
   position: relative;
-  width: 260px;
+  width: 296px;
   max-width: 100%;
-}
-
-.search-with-batch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
 }
 
 .search-submit-button {
@@ -1355,9 +1347,10 @@ watch(isProductMode, async () => {
 }
 
 .batch-search-button {
-  width: 30px;
-  height: 30px;
-  padding: 0;
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  margin-left: 2px;
 }
 
 .search-field-filter {
