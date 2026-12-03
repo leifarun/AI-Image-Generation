@@ -63,9 +63,9 @@ const railDefinitions: RailEntry[] = [
       {
         children: [
           { key: 'products', title: '产品管理', path: '/products' },
-          { key: 'task-image', title: '图片', path: '/tasks' },
-          { key: 'task-aplus', title: 'A+', disabled: true },
-          { key: 'task-video', title: '视频', disabled: true }
+          { key: 'task-image', title: '图片生成', path: '/tasks' },
+          { key: 'task-aplus', title: 'A+生成', disabled: true },
+          { key: 'task-video', title: '视频生成', disabled: true }
         ]
       }
     ]
@@ -79,9 +79,9 @@ const railDefinitions: RailEntry[] = [
       {
         title: '模板',
         children: [
-          { key: 'sop-image', title: '图片', path: '/sop-templates' },
-          { key: 'sop-aplus', title: 'A+', disabled: true },
-          { key: 'sop-video', title: '视频', disabled: true }
+          { key: 'sop-image', title: '图片指令模板', path: '/sop-templates' },
+          { key: 'sop-aplus', title: 'A+指令模板', disabled: true },
+          { key: 'sop-video', title: '视频指令模板', disabled: true }
         ]
       }
     ]
@@ -95,16 +95,16 @@ const railDefinitions: RailEntry[] = [
   },
   {
     key: 'settings',
-    title: '系统设置',
+    title: '配置参数',
     icon: Setting,
     adminOnly: true,
     groups: [
       {
         title: '设置',
         children: [
-          { key: 'setting-image', title: '图片', path: '/settings/general' },
-          { key: 'setting-aplus', title: 'A+', disabled: true },
-          { key: 'setting-video', title: '视频', disabled: true }
+          { key: 'setting-image', title: '图片配置', path: '/settings/general' },
+          { key: 'setting-aplus', title: 'A+配置', disabled: true },
+          { key: 'setting-video', title: '视频配置', disabled: true }
         ]
       }
     ]

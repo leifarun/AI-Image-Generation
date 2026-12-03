@@ -62,7 +62,7 @@ const router = createRouter({
           path: 'settings/general',
           name: 'system-settings',
           component: () => import('@/views/SystemSettingsView.vue'),
-          meta: { title: '系统设置', requiresAdmin: true }
+          meta: { title: '配置参数', requiresAdmin: true }
         }
       ]
     },
