@@ -1596,6 +1596,19 @@ onBeforeUnmount(() => {
   .head-actions {
     margin-left: auto;
   }
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: 100%;
+    height: 16px;
+    background: #fff;
+    border-left: 1px solid #e4e7ed;
+    border-right: 1px solid #e4e7ed;
+    pointer-events: none;
+  }
 }
 
 .section-card {
@@ -1610,7 +1623,7 @@ onBeforeUnmount(() => {
 
 .subtemplate-card :deep(.el-card__header) {
   position: sticky;
-  top: 46px;
+  top: 42px;
   z-index: 6;
   background: #fff;
   border-bottom: 1px solid #ebeef5;
@@ -1790,6 +1803,7 @@ onBeforeUnmount(() => {
 
 .subtemplate-card :deep(.el-card__body) {
   overflow: visible;
+  padding-top: 0;
 }
 
 .subtemplate-table :deep(.el-table__inner-wrapper) {
@@ -1798,7 +1812,7 @@ onBeforeUnmount(() => {
 
 .subtemplate-table :deep(.el-table__header-wrapper) {
   position: sticky;
-  top: 95px;
+  top: 83px;
   z-index: 5;
   background: #fff;
 }
