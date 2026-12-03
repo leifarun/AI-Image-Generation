@@ -1270,6 +1270,8 @@ watch(isProductMode, async () => {
 .table-card :deep(.vxe-body--column .vxe-cell) {
   padding: 0 8px;
   line-height: 18px;
+  height: auto !important;
+  min-height: 18px;
 }
 
 .table-card :deep(.vxe-body--column.col--checkbox .vxe-cell) {
