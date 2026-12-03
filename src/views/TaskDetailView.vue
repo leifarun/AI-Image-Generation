@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useWindowSize } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight, Download, Plus, Upload } from '@element-plus/icons-vue'
 import JSZip from 'jszip'
@@ -68,6 +69,8 @@ interface SubtemplateRow {
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { height: viewportHeight } = useWindowSize()
+const tableMaxHeight = computed(() => Math.max(420, viewportHeight.value - 220))
 
 const isAdmin = computed(() => userStore.role === 'admin')
 const isCreate = computed(() => route.name === 'task-create' || route.path === '/tasks/new')
@@ -1186,7 +1189,7 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
-    <el-card v-if="isCreate || detail" shadow="never" class="section-card">
+    <el-card v-if="isCreate || detail" shadow="never" class="section-card subtemplate-card">
       <template #header>
         <div class="section-head collapsible-head" @click="productPanelOpen = !productPanelOpen">
           <el-icon class="collapse-icon">
@@ -1329,12 +1332,12 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="subtemplate-table-wrap" @mousedown="handleColumnResizeStart">
-      <el-table :data="subtemplateRows" border class="subtemplate-table">
-        <el-table-column type="index" label="#" width="52" align="center" />
-        <el-table-column label="图片名称" width="150">
+      <el-table :data="subtemplateRows" border class="subtemplate-table" :max-height="tableMaxHeight">
+        <el-table-column type="index" label="#" width="52" align="center" fixed="left" />
+        <el-table-column label="图片名称" width="150" fixed="left">
           <template #default="{ row }">{{ row.name }}</template>
         </el-table-column>
-        <el-table-column label="生成结果" width="205" align="center">
+        <el-table-column label="生成结果" width="205" align="center" fixed="left">
           <template #default="{ row, $index }">
             <template v-if="isCreate">—</template>
             <el-image
@@ -1409,6 +1412,21 @@ onBeforeUnmount(() => {
                 </el-button>
               </div>
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="isCreate" label="开关" width="88" align="center">
+          <template #header>
+            <el-checkbox
+              :model-value="allSelected"
+              :indeterminate="partiallySelected"
+              @change="toggleAllSubtemplates"
+            >
+              开关
+            </el-checkbox>
+          </template>
+          <template #default="{ row }">
+            <el-checkbox v-if="row.id" v-model="selected[row.id]" />
+            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column label="MSKU" width="120">
@@ -1487,21 +1505,6 @@ onBeforeUnmount(() => {
             <span v-else>{{ formatDoubaoModelLabel(createForm.model || detail?.model) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isCreate" label="开关" width="88" align="center">
-          <template #header>
-            <el-checkbox
-              :model-value="allSelected"
-              :indeterminate="partiallySelected"
-              @change="toggleAllSubtemplates"
-            >
-              开关
-            </el-checkbox>
-          </template>
-          <template #default="{ row }">
-            <el-checkbox v-if="row.id" v-model="selected[row.id]" />
-            <span v-else>—</span>
-          </template>
-        </el-table-column>
         <el-table-column
           v-if="!isCreate && isAdmin"
           label="AI指令"
@@ -1514,7 +1517,7 @@ onBeforeUnmount(() => {
             </el-button>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="60" align="center">
+        <el-table-column label="操作" width="60" align="center" fixed="right">
           <template #default="{ row }">
             <template v-if="isCreate">—</template>
             <el-button
@@ -1530,7 +1533,7 @@ onBeforeUnmount(() => {
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="下载" width="60" align="center">
+        <el-table-column label="下载" width="60" align="center" fixed="right">
           <template #default="{ row, $index }">
             <template v-if="isCreate">—</template>
             <el-button
@@ -1599,6 +1602,18 @@ onBeforeUnmount(() => {
   :deep(> .el-card__header) {
     padding: 12px 16px;
   }
+}
+
+.subtemplate-card {
+  overflow: visible;
+}
+
+.subtemplate-card :deep(.el-card__header) {
+  position: sticky;
+  top: 46px;
+  z-index: 6;
+  background: #fff;
+  border-bottom: 1px solid #ebeef5;
 }
 
 .section-title {
