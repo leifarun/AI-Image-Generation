@@ -1434,7 +1434,7 @@ watch(isProductMode, async () => {
 }
 
 .date-filter-group {
-  width: 257px;
+  width: 277px;
   min-width: 0;
   flex-shrink: 0;
   display: flex;
@@ -1458,7 +1458,7 @@ watch(isProductMode, async () => {
 
 .date-field-fixed,
 .date-field-select {
-  width: 104px;
+  width: 124px;
   flex-shrink: 0;
   height: 30px;
 }
