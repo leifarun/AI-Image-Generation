@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWindowSize } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -95,6 +95,20 @@ let taskPollTimer: ReturnType<typeof setTimeout> | null = null
 let nowTimer: ReturnType<typeof setInterval> | null = null
 let detailRefreshInFlight = false
 const nowTick = ref(Date.now())
+const workspaceRef = ref<HTMLElement>()
+let stickyResizeObserver: ResizeObserver | null = null
+
+/** 动态测量工具栏与卡片标题的真实高度，让吸顶区域首尾相接且不重叠。 */
+function updateStickyOffsets() {
+  const root = workspaceRef.value
+  if (!root) return
+  const toolbar = root.querySelector('.detail-toolbar') as HTMLElement | null
+  const cardHeader = root.querySelector('.subtemplate-card .el-card__header') as HTMLElement | null
+  const toolbarHeight = toolbar?.getBoundingClientRect().height ?? 44
+  const cardHeaderHeight = cardHeader?.getBoundingClientRect().height ?? 48
+  root.style.setProperty('--sticky-card-top', `${Math.round(toolbarHeight)}px`)
+  root.style.setProperty('--sticky-table-top', `${Math.round(toolbarHeight + cardHeaderHeight)}px`)
+}
 
 const templates = ref<SopTemplateRow[]>([])
 const detail = ref<Awaited<ReturnType<typeof fetchTaskDetail>> | null>(null)
@@ -1003,18 +1017,24 @@ onMounted(() => {
   nowTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 1000)
+  void nextTick(updateStickyOffsets)
+  if (typeof ResizeObserver !== 'undefined') {
+    stickyResizeObserver = new ResizeObserver(() => updateStickyOffsets())
+    if (workspaceRef.value) stickyResizeObserver.observe(workspaceRef.value)
+  }
 })
 
 onBeforeUnmount(() => {
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
   if (nowTimer) clearInterval(nowTimer)
+  stickyResizeObserver?.disconnect()
   removeResizeListeners?.()
 })
 </script>
 
 <template>
-  <div v-loading="loading" class="task-workspace">
+  <div ref="workspaceRef" v-loading="loading" class="task-workspace">
     <div class="detail-toolbar">
       <el-button size="small" @click="router.push('/tasks')">返回列表</el-button>
       <span class="title">{{ isCreate ? '新建生成任务' : '任务详情' }}</span>
@@ -1596,19 +1616,6 @@ onBeforeUnmount(() => {
   .head-actions {
     margin-left: auto;
   }
-
-  &::after {
-    content: '';
-    position: absolute;
-    left: -1px;
-    right: -1px;
-    top: 100%;
-    height: 16px;
-    background: #fff;
-    border-left: 1px solid #e4e7ed;
-    border-right: 1px solid #e4e7ed;
-    pointer-events: none;
-  }
 }
 
 .section-card {
@@ -1623,7 +1630,7 @@ onBeforeUnmount(() => {
 
 .subtemplate-card :deep(.el-card__header) {
   position: sticky;
-  top: 42px;
+  top: var(--sticky-card-top, 44px);
   z-index: 6;
   background: #fff;
   border-bottom: 1px solid #ebeef5;
@@ -1812,7 +1819,7 @@ onBeforeUnmount(() => {
 
 .subtemplate-table :deep(.el-table__header-wrapper) {
   position: sticky;
-  top: 83px;
+  top: var(--sticky-table-top, 92px);
   z-index: 5;
   background: #fff;
 }
