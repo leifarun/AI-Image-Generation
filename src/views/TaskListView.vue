@@ -780,7 +780,53 @@ watch(isProductMode, async () => {
     <el-card ref="tableCardRef" shadow="never" class="table-card">
       <div ref="tableToolbarRef" class="table-toolbar">
         <div class="filter-region">
-          <div class="filter-row filter-row-primary">
+          <div class="filter-row">
+            <el-select v-model="filters.searchField" class="search-field-filter">
+              <el-option value="asin" label="竞品ASIN" />
+              <el-option value="msku" label="MSKU" />
+              <el-option value="brand_name" label="竞品品牌" />
+              <el-option value="product_title" label="产品标题" />
+            </el-select>
+            <el-select v-model="filters.matchMode" class="match-mode-filter">
+              <el-option value="exact" label="精确" />
+              <el-option value="fuzzy" label="模糊" />
+            </el-select>
+            <div class="search-with-batch">
+              <div class="search-box">
+                <el-input
+                  v-model="filters.keyword"
+                  class="asin-input"
+                  :placeholder="searchPlaceholder"
+                  @keyup.enter="handleSearch"
+                >
+                  <template #suffix>
+                    <el-icon
+                      v-if="filters.keyword"
+                      class="clear-icon"
+                      title="清空"
+                      @click.stop="filters.keyword = ''"
+                    >
+                      <CircleClose />
+                    </el-icon>
+                    <el-button
+                      class="search-submit-button"
+                      link
+                      :icon="Search"
+                      title="搜索"
+                      @click="handleSearch"
+                    />
+                  </template>
+                </el-input>
+              </div>
+              <el-tooltip v-if="isProductMode" content="批量搜索（最多 1000 条 MSKU）">
+                <el-button
+                  class="batch-search-button"
+                  :icon="DocumentCopy"
+                  @click="openBatchSearch"
+                />
+              </el-tooltip>
+            </div>
+
             <div class="status-wrap">
               <el-select
                 v-model="filters.status"
@@ -852,54 +898,7 @@ watch(isProductMode, async () => {
                 class="date-filter"
               />
             </div>
-          </div>
 
-          <div class="filter-row filter-row-search">
-            <el-select v-model="filters.searchField" class="search-field-filter">
-              <el-option value="asin" label="竞品ASIN" />
-              <el-option value="msku" label="MSKU" />
-              <el-option value="brand_name" label="竞品品牌" />
-              <el-option value="product_title" label="产品标题" />
-            </el-select>
-            <el-select v-model="filters.matchMode" class="match-mode-filter">
-              <el-option value="exact" label="精确" />
-              <el-option value="fuzzy" label="模糊" />
-            </el-select>
-            <div class="search-with-batch">
-              <div class="search-box">
-                <el-input
-                  v-model="filters.keyword"
-                  class="asin-input"
-                  :placeholder="searchPlaceholder"
-                  @keyup.enter="handleSearch"
-                >
-                  <template #suffix>
-                    <el-icon
-                      v-if="filters.keyword"
-                      class="clear-icon"
-                      title="清空"
-                      @click.stop="filters.keyword = ''"
-                    >
-                      <CircleClose />
-                    </el-icon>
-                    <el-button
-                      class="search-submit-button"
-                      link
-                      :icon="Search"
-                      title="搜索"
-                      @click="handleSearch"
-                    />
-                  </template>
-                </el-input>
-              </div>
-              <el-tooltip v-if="isProductMode" content="批量搜索（最多 1000 条 MSKU）">
-                <el-button
-                  class="batch-search-button"
-                  :icon="DocumentCopy"
-                  @click="openBatchSearch"
-                />
-              </el-tooltip>
-            </div>
             <el-button class="reset-button" @click="handleReset">重置</el-button>
           </div>
         </div>
