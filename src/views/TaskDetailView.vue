@@ -224,6 +224,13 @@ function isInactiveRow(row: unknown): boolean {
   return selected[current.id] !== true
 }
 
+/** 详情页刚勾选、尚未保存进任务的子模板行视为草稿，不套用整单状态。 */
+function isDraftAddedRow(row: unknown): boolean {
+  const current = row as SubtemplateRow
+  if (isCreate.value || !detail.value || !current.id) return false
+  return selected[current.id] === true && !activeSubtemplateIdSet.value.has(current.id)
+}
+
 function subtemplateRowClassName({ row }: { row: unknown }): string {
   const current = row as SubtemplateRow
   const classes: string[] = []
@@ -1591,13 +1598,13 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="当前状态" width="90" align="center">
           <template #default="{ row, $index }">
-            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-if="isCreate || isInactiveRow(row) || isDraftAddedRow(row)">—</span>
             <StatusTag v-else :status="rowStatus(row, $index)" />
           </template>
         </el-table-column>
         <el-table-column label="失败原因" width="160" show-overflow-tooltip>
           <template #default="{ row, $index }">
-            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-if="isCreate || isInactiveRow(row) || isDraftAddedRow(row)">—</span>
             <span v-else :class="{ 'error-text': rowError(row, $index) !== '—' }">
               {{ rowError(row, $index) }}
             </span>
