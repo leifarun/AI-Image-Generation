@@ -650,7 +650,7 @@ watch(isProductMode, () => {
               <div class="product-data-card-head">
                 <span>竞品资料</span>
                 <span class="product-data-count">
-                  {{ row.product_bullets?.length || 0 }} 条五点
+                  {{ row.product_bullets?.length || 0 }} 条五点 · {{ row.product_images?.length || 0 }} 张图
                 </span>
               </div>
               <div class="product-data-line">
@@ -669,6 +669,27 @@ watch(isProductMode, () => {
                   </li>
                 </ol>
                 <span v-else class="product-data-value">暂未获取五点描述</span>
+              </div>
+              <div class="product-data-line product-data-images">
+                <span class="product-data-label">图片：</span>
+                <div v-if="row.product_images?.length" class="product-image-grid">
+                  <el-image
+                    v-for="(imageUrl, imageIndex) in row.product_images"
+                    :key="`${imageUrl}-${imageIndex}`"
+                    :src="imageUrl"
+                    :preview-src-list="row.product_images"
+                    :initial-index="Number(imageIndex)"
+                    fit="cover"
+                    lazy
+                    preview-teleported
+                    class="product-data-image"
+                  >
+                    <template #error>
+                      <div class="product-data-image-error">加载失败</div>
+                    </template>
+                  </el-image>
+                </div>
+                <span v-else class="product-data-value">暂未获取竞品图片</span>
               </div>
             </div>
           </el-popover>
@@ -899,6 +920,37 @@ watch(isProductMode, () => {
 
 .product-bullet-list li + li {
   margin-top: 8px;
+}
+
+.product-data-images {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+
+.product-image-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 84px);
+  gap: 8px;
+  min-width: 0;
+}
+
+.product-data-image {
+  width: 84px;
+  height: 84px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #f7f8fa;
+  cursor: zoom-in;
+}
+
+.product-data-image-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #909399;
+  font-size: 12px;
 }
 
 .thumb-cell {
