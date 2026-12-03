@@ -2,7 +2,7 @@
 import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { Collection, MagicStick, Setting, User } from '@element-plus/icons-vue'
+import { Collection, MagicStick, Monitor, Setting, User } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 interface MenuItem {
@@ -23,6 +23,7 @@ interface RailEntry {
   path?: string
   icon: Component
   adminOnly?: boolean
+  disabled?: boolean
   groups?: MenuGroup[]
 }
 
@@ -33,21 +34,19 @@ const companyLogoUrl = `${import.meta.env.BASE_URL}company-logo.png`
 
 const railDefinitions: RailEntry[] = [
   {
+    key: 'global-patrol',
+    title: '全局巡检台',
+    icon: Monitor,
+    disabled: true
+  },
+  {
     key: 'tasks',
     title: '生成任务',
     icon: MagicStick,
     groups: [
       {
-        title: '任务',
-        children: [{ key: 'task-patrol', title: '全局巡检台', disabled: true }]
-      },
-      {
-        title: '产品',
-        children: [{ key: 'products', title: '产品管理', path: '/products' }]
-      },
-      {
-        title: '生成内容',
         children: [
+          { key: 'products', title: '产品管理', path: '/products' },
           { key: 'task-image', title: '图片', path: '/tasks' },
           { key: 'task-aplus', title: 'A+', disabled: true },
           { key: 'task-video', title: '视频', disabled: true }
@@ -136,6 +135,7 @@ const isDataListRoute = computed(
 )
 
 function selectRail(item: RailEntry) {
+  if (item.disabled) return
   if (activeRailKey.value === item.key && item.groups?.length) {
     isSubmenuOpen.value = !isSubmenuOpen.value
     return
@@ -181,7 +181,11 @@ async function handleCommand(command: string) {
           v-for="item in rails"
           :key="item.key"
           class="rail-item"
-          :class="{ 'is-active': activeRail?.key === item.key }"
+          :class="{
+            'is-active': activeRail?.key === item.key,
+            'is-disabled': item.disabled
+          }"
+          :disabled="item.disabled"
           @click="selectRail(item)"
         >
           <el-icon class="rail-icon"><component :is="item.icon" /></el-icon>
@@ -319,6 +323,11 @@ async function handleCommand(command: string) {
   &.is-active {
     background: rgba(255, 255, 255, 0.2);
     color: #fff;
+  }
+
+  &.is-disabled {
+    color: #7d8794;
+    cursor: not-allowed;
   }
 }
 
