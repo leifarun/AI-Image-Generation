@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import { useWindowSize } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowRight, Download, Plus, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Download, Picture, Plus, Upload } from '@element-plus/icons-vue'
 import JSZip from 'jszip'
 import {
   createTask,
@@ -67,6 +67,13 @@ interface SubtemplateRow {
   name: string
 }
 
+interface OverviewItem {
+  row: SubtemplateRow
+  index: number
+  result?: DetailResult
+  url?: string
+}
+
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
@@ -94,8 +101,10 @@ const pendingReferenceRowId = ref<string | null>(null)
 let resizeHintTimer: ReturnType<typeof setTimeout> | null = null
 let removeResizeListeners: (() => void) | null = null
 let taskPollTimer: ReturnType<typeof setTimeout> | null = null
+let locateHighlightTimer: ReturnType<typeof setTimeout> | null = null
 let detailRefreshInFlight = false
 const workspaceRef = ref<HTMLElement>()
+const locatedRowKey = ref<string | null>(null)
 let stickyResizeObserver: ResizeObserver | null = null
 
 /** 动态测量工具栏与卡片标题的真实高度，让吸顶区域首尾相接且不重叠。 */
@@ -218,7 +227,11 @@ function isInactiveRow(row: unknown): boolean {
 }
 
 function subtemplateRowClassName({ row }: { row: unknown }): string {
-  return isInactiveRow(row) ? 'row-inactive' : ''
+  const current = row as SubtemplateRow
+  const classes: string[] = []
+  if (isInactiveRow(current)) classes.push('row-inactive')
+  if (locatedRowKey.value === current.key) classes.push('row-located')
+  return classes.join(' ')
 }
 
 const selectableRows = computed(() => subtemplateRows.value.filter((row) => Boolean(row.id)))
@@ -557,6 +570,47 @@ function resultFor(row: unknown, index: number): DetailResult | undefined {
     return undefined
   }
   return results[index]
+}
+
+const overviewItems = computed<OverviewItem[]>(() =>
+  subtemplateRows.value.map((row, index) => {
+    const result = resultFor(row, index)
+    const url =
+      result && result.status !== 'failed' && !isInactiveRow(row)
+        ? resultUrls.value[result.id]
+        : undefined
+    return { row, index, result, url }
+  })
+)
+
+const overviewPreviewUrls = computed(() =>
+  overviewItems.value
+    .map((item) => item.url)
+    .filter((url): url is string => Boolean(url))
+)
+
+function overviewInitialIndex(item: OverviewItem): number {
+  if (!item.url) return 0
+  return Math.max(0, overviewPreviewUrls.value.indexOf(item.url))
+}
+
+async function locateSubtemplate(row: unknown, index: number): Promise<void> {
+  const current = row as SubtemplateRow
+  locatedRowKey.value = current.key
+  const card = workspaceRef.value?.querySelector('.subtemplate-card') as HTMLElement | null
+  card?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  await nextTick()
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  })
+  const body =
+    (card?.querySelector('.el-table__body-wrapper .el-scrollbar__wrap') as HTMLElement | null) ??
+    (card?.querySelector('.el-table__body-wrapper') as HTMLElement | null)
+  if (body) body.scrollTop = Math.max(0, index * 80)
+  if (locateHighlightTimer) clearTimeout(locateHighlightTimer)
+  locateHighlightTimer = setTimeout(() => {
+    locatedRowKey.value = null
+  }, 2600)
 }
 
 function firstMissingIndex(): number {
@@ -1075,6 +1129,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
+  if (locateHighlightTimer) clearTimeout(locateHighlightTimer)
   stickyResizeObserver?.disconnect()
   removeResizeListeners?.()
 })
@@ -1378,10 +1433,45 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
+    <el-card v-if="detail" shadow="never" class="section-card image-overview-card">
+      <template #header><span class="section-title">图片明细</span></template>
+      <div class="image-overview-grid">
+        <div v-for="item in overviewItems" :key="item.row.key" class="image-overview-item">
+          <el-image
+            v-if="item.url"
+            :src="item.url"
+            :preview-src-list="overviewPreviewUrls"
+            :initial-index="overviewInitialIndex(item)"
+            :z-index="4000"
+            preview-teleported
+            fit="cover"
+            class="image-overview-thumb"
+          />
+          <div v-else class="image-overview-thumb image-overview-empty">
+            <el-icon><Picture /></el-icon>
+            <span>无图</span>
+          </div>
+          <div class="image-overview-meta">
+            <span class="image-overview-name" :title="item.row.name">
+              {{ item.index + 1 }}. {{ item.row.name }}
+            </span>
+            <el-button
+              link
+              type="primary"
+              size="small"
+              @click="locateSubtemplate(item.row, item.index)"
+            >
+              定位
+            </el-button>
+          </div>
+        </div>
+      </div>
+    </el-card>
+
     <el-card v-if="isCreate || detail" shadow="never" class="section-card subtemplate-card">
       <template #header>
         <div class="section-head">
-          <span>图片清单明细</span>
+          <span>任务清单明细</span>
           <div class="head-actions">
             <span class="section-count">
               {{ isCreate
@@ -1437,7 +1527,7 @@ onBeforeUnmount(() => {
               v-if="row.id"
               v-model="notes[row.id]"
               type="textarea"
-              :rows="5"
+              :rows="2"
               resize="none"
               :placeholder="'例如：\n尺寸改成 20×8cm，剃须刀放置在简约清新浴室场景的白色沥水台上，机身紧凑精致、便携，清澈水流冲刷并淋在剃须刀表面，水珠清晰可见，柔和自然光，突出防水功能'"
               class="requirement-input"
@@ -1669,16 +1759,21 @@ onBeforeUnmount(() => {
 }
 
 .detail-workspace {
-  .subtemplate-card {
+  .base-info-card {
     order: 1;
   }
 
-  .base-info-card {
+  .competitor-card {
     order: 2;
   }
 
-  .competitor-card {
+  .image-overview-card {
     order: 3;
+  }
+
+  .subtemplate-card {
+    order: 4;
+    scroll-margin-top: calc(var(--sticky-card-top, 44px) + 12px);
   }
 }
 
@@ -1762,6 +1857,56 @@ onBeforeUnmount(() => {
 
 .section-tip {
   margin: 0 0 12px;
+}
+
+.image-overview-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.image-overview-item {
+  width: 160px;
+}
+
+.image-overview-thumb {
+  display: flex;
+  width: 160px;
+  height: 160px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+
+.image-overview-empty {
+  flex-direction: column;
+  gap: 8px;
+  color: #b1b3b8;
+  font-size: 13px;
+
+  .el-icon {
+    font-size: 28px;
+  }
+}
+
+.image-overview-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.image-overview-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: #606266;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .base-info-grid {
@@ -1878,7 +2023,7 @@ onBeforeUnmount(() => {
   overflow: visible;
 
   :deep(.el-table__row) {
-    height: 160px;
+    height: 80px;
   }
 
   :deep(.row-inactive) {
@@ -1886,8 +2031,13 @@ onBeforeUnmount(() => {
     color: #c0c4cc;
   }
 
+  :deep(.row-located) {
+    background: #ecf5ff !important;
+    box-shadow: inset 0 0 0 2px #409eff;
+  }
+
   :deep(.el-table__cell) {
-    padding: 4px 0;
+    padding: 2px 0;
   }
 
   :deep(.el-table__cell .cell) {
@@ -1935,7 +2085,7 @@ onBeforeUnmount(() => {
 
   :deep(.el-textarea__inner) {
     width: 100%;
-    min-height: 128px;
+    min-height: 52px;
   }
 }
 
@@ -1944,16 +2094,17 @@ onBeforeUnmount(() => {
 }
 
 .result-thumb {
-  width: 120px;
-  height: 120px;
+  width: 64px;
+  height: 64px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
 }
 
 .reference-cell {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 
@@ -1962,9 +2113,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  width: 120px;
-  height: 120px;
+  gap: 2px;
+  width: 64px;
+  height: 64px;
   border: 1px dashed #bfc2c7;
   border-radius: 4px;
   background: #fafafa;
@@ -1979,24 +2130,29 @@ onBeforeUnmount(() => {
 }
 
 .reference-upload-icon {
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .reference-upload-text {
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .reference-thumb {
-  width: 120px;
-  height: 120px;
+  width: 64px;
+  height: 64px;
   border-radius: 6px;
   border: 1px solid #ebeef5;
 }
 
 .reference-actions {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
 }
 
 :global(.el-image-viewer__wrapper) {
