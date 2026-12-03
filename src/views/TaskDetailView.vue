@@ -1607,9 +1607,9 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="操作" width="60" align="center" fixed="right">
           <template #default="{ row }">
-            <template v-if="isCreate || isInactiveRow(row)">—</template>
+            <template v-if="isCreate">—</template>
             <el-button
-              v-else-if="row.id"
+              v-else-if="row.id && activeSubtemplateIdSet.has(row.id)"
               link
               type="warning"
               size="small"
