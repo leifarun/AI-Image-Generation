@@ -16,6 +16,7 @@ export interface TaskRow {
   product_bullets: string[] | null
   product_images: string[] | null
   subtemplate_ids: string[] | null
+  initial_subtemplate_ids: string[] | null
   subtemplate_notes: Record<string, string> | null
   subtemplate_models: Record<string, string> | null
   subtemplate_reference_images: Record<string, string> | null

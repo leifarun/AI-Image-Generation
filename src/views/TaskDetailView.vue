@@ -231,6 +231,12 @@ function isDraftAddedRow(row: unknown): boolean {
   return selected[current.id] === true && !activeSubtemplateIdSet.value.has(current.id)
 }
 
+function isInitialSubtemplateRow(row: unknown): boolean {
+  const current = row as SubtemplateRow
+  if (!detail.value || !current.id) return false
+  return (detail.value.initial_subtemplate_ids ?? []).includes(current.id)
+}
+
 function subtemplateRowClassName({ row }: { row: unknown }): string {
   const current = row as SubtemplateRow
   const classes: string[] = []
@@ -1627,25 +1633,25 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="首次创建时间" width="137" align="center">
           <template #default="{ row }">
-            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-if="isCreate || isInactiveRow(row) || !isInitialSubtemplateRow(row)">—</span>
             <span v-else>{{ formatDateTime(detail?.created_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="首次结束时间" width="137" align="center">
           <template #default="{ row }">
-            <span v-if="isCreate || isInactiveRow(row)">—</span>
+            <span v-if="isCreate || isInactiveRow(row) || !isInitialSubtemplateRow(row)">—</span>
             <span v-else>{{ formatDateTime(detail?.first_completed_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="首次生成耗时" width="110" align="center">
           <template #default="{ row }">
-            <span v-if="isCreate || isInactiveRow(row) || !detail">—</span>
+            <span v-if="isCreate || isInactiveRow(row) || !detail || !isInitialSubtemplateRow(row)">—</span>
             <span v-else>{{ firstGenerationText(detail) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="首次排队耗时" width="110" align="center">
           <template #default="{ row }">
-            <span v-if="isCreate || isInactiveRow(row) || !detail">—</span>
+            <span v-if="isCreate || isInactiveRow(row) || !detail || !isInitialSubtemplateRow(row)">—</span>
             <span v-else>{{ firstQueueText(detail) }}</span>
           </template>
         </el-table-column>
