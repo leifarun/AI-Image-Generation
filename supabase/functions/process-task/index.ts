@@ -14,9 +14,11 @@ const ARK_API_KEY = Deno.env.get('ARK_API_KEY') || ''
 const ARK_BASE_URL = Deno.env.get('ARK_BASE_URL') || 'https://ark.cn-beijing.volces.com/api/v3'
 
 const FALLBACK_DOUBAO_MODEL = Deno.env.get('DOUBAO_MODEL') || 'doubao-seedream-5-5-261028'
-const DOUBAO_REQUEST_TIMEOUT_MS = 145_000
+// 平台单次后台任务硬上限约 150 秒；模型请求提前 40 秒结束，
+// 给保存结果/写入失败状态留出余量，避免被平台直接终止后卡在 generating。
+const DOUBAO_REQUEST_TIMEOUT_MS = 110_000
 const RESULT_IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000
-const EDGE_WALL_CLOCK_LIMIT_MS = 145_000
+const EDGE_WALL_CLOCK_LIMIT_MS = 135_000
 const OUTPUT_IMAGE_SIZE = '1600x1600'
 const MAX_RESULT_IMAGE_BYTES = 2 * 1024 * 1024
 const REFERENCE_IMAGE_MAX_EDGE = 800
@@ -144,10 +146,10 @@ async function processQueue(): Promise<number> {
   return processed
 }
 
-// 自愈：把卡在 generating 超过 4 分钟的任务重置回 queued。
-// 4 分钟覆盖当前可配置的最大超时和图片准备/转存时间，避免仍在运行的任务被重复领取。
+// 自愈：把超过 Edge Function 硬时限仍停在 generating 的任务重置回 queued。
+// 当前项目按 150 秒平台硬上限运行，165 秒后视为进程已被平台终止。
 async function healStuckTasks(): Promise<void> {
-  const cutoff = new Date(Date.now() - 4 * 60 * 1000).toISOString()
+  const cutoff = new Date(Date.now() - 165_000).toISOString()
   const { error } = await supabase.from('tasks').update({ status: 'queued', error_message: null })
     .eq('status', 'generating')
     .lt('updated_at', cutoff)
@@ -1114,13 +1116,24 @@ async function prepareReferenceImages(
       }, 15000)
       if (!resp.ok) throw new Error(`参考图返回 ${resp.status}`)
 
-      const buf = await resp.arrayBuffer()
+      // fetch 只等到响应头，图片响应体也可能无限挂起，必须单独限时读取。
+      const buf = await readBodyWithTimeout(resp, 15000)
       if (buf.byteLength > maxImageBytes) {
         throw new Error(`参考图超过 ${Math.round(maxImageBytes / 1024 / 1024)}MB`)
       }
       const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0]
       if (!contentType.startsWith('image/')) throw new Error('参考图类型无效')
-      const image = await Image.decode(new Uint8Array(buf))
+      // Edge Function 的 CPU 时间限制很低。亚马逊参考图本身已是 JPEG，
+      // 直接使用原图 Base64 可避免 9 张图解码/重编码导致 CPU Time exceeded。
+      if (contentType === 'image/jpeg') {
+        return {
+          bytes: buf.byteLength,
+          width: 0,
+          height: 0,
+          dataUrl: `data:image/jpeg;base64,${bytesToBase64(buf)}`
+        }
+      }
+      const image = await Image.decode(buf)
       if (Math.max(image.width, image.height) > maxEdge) {
         image.resize({
           width: maxEdge,
@@ -1151,16 +1164,17 @@ async function prepareReferenceImages(
       )
     }
     if (totalBytes + result.value.bytes > maxTotalBytes) {
-      throw new Error(
-        `竞品参考图压缩后总大小超过 ${Math.round(maxTotalBytes / 1024 / 1024)}MB，无法一次发送全部图片`
+      console.log(
+        `[task ${taskId}] 参考图第 ${index + 1} 张超过总大小限制，已跳过`
       )
+      continue
     }
     totalBytes += result.value.bytes
     prepared.push(result.value.dataUrl)
   }
 
-  if (candidates.length > 0 && prepared.length !== candidates.length) {
-    throw new Error('竞品参考图未完整准备，无法发送全部图片，请检查图片地址后重做任务')
+  if (candidates.length > 0 && prepared.length === 0) {
+    throw new Error('竞品参考图均超过总大小限制，无法发送，请检查图片地址后重做任务')
   }
   console.log(
     `[task ${taskId}] 参考图准备完成：${prepared.length}/${candidates.length} 张，` +
