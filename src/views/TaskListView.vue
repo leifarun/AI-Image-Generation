@@ -1348,8 +1348,8 @@ watch(isProductMode, async () => {
 .action-bar {
   display: flex;
   align-items: flex-start;
-  min-height: 46px;
-  padding: 8px 12px 0;
+  min-height: 38px;
+  padding: 0 12px;
 }
 
 .table-toolbar {
