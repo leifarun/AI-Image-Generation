@@ -9,6 +9,11 @@ import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatMoney } from '@/constants/pricing'
 import { formatDate } from '@/utils/datetime'
+import {
+  productOverallStatus,
+  productProgress,
+  projectStatus
+} from '@/utils/projectStatus'
 
 type ProductDetail = Awaited<ReturnType<typeof fetchTaskDetail>>
 
@@ -91,6 +96,11 @@ const assetCards = computed(() => [
     emptyText: '视频生成功能待开发'
   }
 ])
+const overallStatus = computed(() => (detail.value ? productOverallStatus(detail.value) : ''))
+const overallProgress = computed(() => {
+  if (!detail.value) return { done: 0, total: 0 }
+  return productProgress(detail.value)
+})
 
 function assetTypesLabel(): string {
   const labels: Record<AssetType, string> = { image: '图片', aplus: 'A+', video: '视频' }
@@ -176,9 +186,30 @@ onMounted(loadDetail)
           <div class="base-cell"><span>递交人</span><strong>{{ detail.submitter_name || detail.creator_name || '—' }}</strong></div>
           <div class="base-cell">
             <span>当前状态</span>
-            <strong><StatusTag :status="detail.display_status || detail.status" /></strong>
+            <strong><StatusTag :status="overallStatus" /></strong>
           </div>
-          <div class="base-cell"><span>进度</span><strong>{{ detail.succeeded_count }} / {{ detail.image_count || 0 }}</strong></div>
+          <div class="base-cell"><span>进度</span><strong>{{ overallProgress.done }} / {{ overallProgress.total }}</strong></div>
+          <div class="base-cell">
+            <span>图片状态</span>
+            <strong>
+              <StatusTag v-if="projectStatus(detail, 'image')" :status="projectStatus(detail, 'image')" />
+              <span v-else>—</span>
+            </strong>
+          </div>
+          <div class="base-cell">
+            <span>A+状态</span>
+            <strong>
+              <StatusTag v-if="projectStatus(detail, 'aplus')" :status="projectStatus(detail, 'aplus')" />
+              <span v-else>—</span>
+            </strong>
+          </div>
+          <div class="base-cell">
+            <span>视频状态</span>
+            <strong>
+              <StatusTag v-if="projectStatus(detail, 'video')" :status="projectStatus(detail, 'video')" />
+              <span v-else>—</span>
+            </strong>
+          </div>
           <div class="base-cell"><span>竞品ASIN</span><strong>{{ detail.asin || '—' }}</strong></div>
           <div class="base-cell"><span>竞品站点</span><strong>{{ formatMarketplaceLabel(detail.marketplace) }}</strong></div>
           <div class="base-cell"><span>实际成本</span><strong>{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</strong></div>

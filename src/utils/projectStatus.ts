@@ -1,0 +1,51 @@
+import type { AssetType, TaskRow } from '@/api/tasks'
+import { TASK_WAITING_STATUSES } from '@/constants/task'
+
+export function requestedAssets(row: TaskRow): AssetType[] {
+  return row.requested_asset_types?.length ? row.requested_asset_types : ['image']
+}
+
+export function hasRequestedAsset(row: TaskRow, type: AssetType): boolean {
+  return requestedAssets(row).includes(type)
+}
+
+export function imageProjectStatus(row: TaskRow): string {
+  const status = row.display_status || row.status
+  if (
+    status === 'waiting' ||
+    TASK_WAITING_STATUSES.includes(status as (typeof TASK_WAITING_STATUSES)[number])
+  ) {
+    return 'waiting'
+  }
+  if (status === 'succeeded' || status === 'failed' || status === 'partial_failure') return status
+  return 'waiting'
+}
+
+export function projectStatus(row: TaskRow, type: AssetType): string | null {
+  if (!hasRequestedAsset(row, type)) return null
+  return type === 'image' ? imageProjectStatus(row) : 'pending_dev'
+}
+
+export function enabledProjectStatuses(row: TaskRow): string[] {
+  return requestedAssets(row)
+    .map((type) => projectStatus(row, type))
+    .filter((status): status is string => Boolean(status))
+}
+
+export function productOverallStatus(row: TaskRow): string {
+  const statuses = enabledProjectStatuses(row)
+  if (statuses.includes('waiting')) return 'waiting'
+  const failed = statuses.filter((status) => status === 'failed' || status === 'partial_failure')
+  if (failed.length) return failed.length === statuses.length ? 'failed' : 'partial_failure'
+  if (statuses.length && statuses.every((status) => status === 'succeeded')) return 'succeeded'
+  if (statuses.includes('pending_dev')) return 'pending_dev'
+  return 'waiting'
+}
+
+export function productProgress(row: TaskRow): { done: number; total: number } {
+  const statuses = enabledProjectStatuses(row)
+  return {
+    done: statuses.filter((status) => status === 'succeeded').length,
+    total: statuses.length
+  }
+}

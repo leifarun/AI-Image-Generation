@@ -25,6 +25,12 @@ import {
   TASK_STATUS_LIST,
   getStatusLabel
 } from '@/constants/task'
+import {
+  hasRequestedAsset,
+  productOverallStatus,
+  productProgress,
+  projectStatus
+} from '@/utils/projectStatus'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
 import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
 import {
@@ -319,52 +325,8 @@ function handleReset() {
   loadData()
 }
 
-function hasRequestedAsset(row: TaskRow, type: AssetType): boolean {
-  const requested = row.requested_asset_types?.length ? row.requested_asset_types : ['image']
-  return requested.includes(type)
-}
-
-function requestedAssets(row: TaskRow): AssetType[] {
-  return row.requested_asset_types?.length ? row.requested_asset_types : ['image']
-}
-
-function imageProjectStatus(row: TaskRow): string {
-  const status = row.display_status || row.status
-  if (status === 'succeeded' || status === 'failed' || status === 'partial_failure') return status
-  return 'waiting'
-}
-
-function projectStatus(row: TaskRow, type: AssetType): string | null {
-  if (!hasRequestedAsset(row, type)) return null
-  return type === 'image' ? imageProjectStatus(row) : 'pending_dev'
-}
-
-function enabledProjectStatuses(row: TaskRow): string[] {
-  return requestedAssets(row)
-    .map((type) => projectStatus(row, type))
-    .filter((status): status is string => Boolean(status))
-}
-
-function productOverallStatus(row: TaskRow): string {
-  const statuses = enabledProjectStatuses(row)
-  if (statuses.includes('waiting')) return 'waiting'
-  const failed = statuses.filter((status) => status === 'failed' || status === 'partial_failure')
-  if (failed.length) return failed.length === statuses.length ? 'failed' : 'partial_failure'
-  if (statuses.length && statuses.every((status) => status === 'succeeded')) return 'succeeded'
-  if (statuses.includes('pending_dev')) return 'pending_dev'
-  return 'waiting'
-}
-
 function displayedStatus(row: TaskRow): string {
   return isProductMode.value ? productOverallStatus(row) : row.display_status || row.status
-}
-
-function productProgress(row: TaskRow): { done: number; total: number } {
-  const statuses = enabledProjectStatuses(row)
-  return {
-    done: statuses.filter((status) => status === 'succeeded').length,
-    total: statuses.length
-  }
 }
 
 function progressText(row: TaskRow): string {

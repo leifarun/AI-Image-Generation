@@ -39,6 +39,7 @@ interface RailEntry {
 }
 
 interface TopTab {
+  routeKey: string
   path: string
   title: string
   closable: boolean
@@ -141,20 +142,40 @@ watch(
   }
 )
 
-const HOME_TAB: TopTab = { path: '/', title: NAV_TITLES.globalPatrol, closable: false }
+const HOME_TAB: TopTab = {
+  routeKey: 'home',
+  path: '/',
+  title: NAV_TITLES.globalPatrol,
+  closable: false
+}
 
 function loadTopTabs(): TopTab[] {
   try {
     const stored = JSON.parse(localStorage.getItem('app-top-tabs') ?? '[]')
     if (!Array.isArray(stored)) return [HOME_TAB]
     const tabs = stored.filter(
-      (tab): tab is TopTab =>
+      (tab): tab is Omit<TopTab, 'routeKey'> =>
         Boolean(tab && typeof tab.path === 'string' && typeof tab.title === 'string')
     ).map((tab) => {
-      const title = router.resolve(tab.path).meta.title
-      return { ...tab, title: typeof title === 'string' ? title : tab.title }
+      const resolved = router.resolve(tab.path)
+      const title = resolved.meta.title
+      return {
+        ...tab,
+        routeKey: String(resolved.name ?? tab.path),
+        title: typeof title === 'string' ? title : tab.title
+      }
     })
-    return [HOME_TAB, ...tabs.filter((tab) => tab.path !== HOME_TAB.path)]
+    const deduped: TopTab[] = []
+    for (const tab of tabs) {
+      if (tab.path === HOME_TAB.path) continue
+      const duplicateIndex = deduped.findIndex((item) => item.routeKey === tab.routeKey)
+      if (duplicateIndex >= 0) {
+        deduped.splice(duplicateIndex, 1, tab)
+      } else {
+        deduped.push(tab)
+      }
+    }
+    return [HOME_TAB, ...deduped]
   } catch {
     return [HOME_TAB]
   }
@@ -166,12 +187,20 @@ function addCurrentTab() {
   const title = route.meta.title as string | undefined
   if (!title || route.meta.public) return
   const path = route.fullPath
-  const existing = topTabs.value.find((tab) => tab.path === path)
-  if (existing) {
-    existing.title = title
+  const routeKey = String(route.name ?? path)
+  const existingByKey = topTabs.value.find(
+    (tab) => tab.closable && tab.routeKey === routeKey
+  )
+  if (existingByKey) {
+    if (existingByKey.path === path) {
+      existingByKey.title = title
+    } else {
+      const index = topTabs.value.indexOf(existingByKey)
+      topTabs.value.splice(index, 1, { routeKey, path, title, closable: true })
+    }
     return
   }
-  topTabs.value.push({ path, title, closable: true })
+  topTabs.value.push({ routeKey, path, title, closable: true })
   if (topTabs.value.length > 12) {
     const firstClosable = topTabs.value.findIndex((tab) => tab.closable)
     if (firstClosable >= 0) topTabs.value.splice(firstClosable, 1)
@@ -198,6 +227,35 @@ function closeTopTab(tab: TopTab) {
 
 function openTopTab(tab: TopTab) {
   router.push(tab.path)
+}
+
+const draggedTabPath = ref<string | null>(null)
+
+function handleTabDragStart(event: DragEvent, tab: TopTab) {
+  if (!tab.closable) {
+    event.preventDefault()
+    return
+  }
+  draggedTabPath.value = tab.path
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', tab.path)
+  }
+}
+
+function handleTabDrop(event: DragEvent, target: TopTab) {
+  event.preventDefault()
+  if (!target.closable || !draggedTabPath.value) return
+  const fromIndex = topTabs.value.findIndex((tab) => tab.path === draggedTabPath.value)
+  const toIndex = topTabs.value.findIndex((tab) => tab.path === target.path)
+  if (fromIndex <= 0 || toIndex <= 0 || fromIndex === toIndex) return
+  const [moving] = topTabs.value.splice(fromIndex, 1)
+  topTabs.value.splice(toIndex, 0, moving)
+  draggedTabPath.value = null
+}
+
+function handleTabDragEnd() {
+  draggedTabPath.value = null
 }
 
 function openQuickTask() {
@@ -315,7 +373,16 @@ async function handleCommand(command: string) {
             v-for="tab in topTabs"
             :key="tab.path"
             class="top-tab"
-            :class="{ 'is-active': route.fullPath === tab.path }"
+            :class="{
+              'is-active': route.fullPath === tab.path,
+              'can-drag': tab.closable,
+              'is-dragging': draggedTabPath === tab.path
+            }"
+            :draggable="tab.closable"
+            @dragstart="handleTabDragStart($event, tab)"
+            @dragover.prevent
+            @drop="handleTabDrop($event, tab)"
+            @dragend="handleTabDragEnd"
             @click="openTopTab(tab)"
           >
             <span class="top-tab-title">{{ tab.title }}</span>
@@ -573,6 +640,14 @@ async function handleCommand(command: string) {
   cursor: pointer;
   font-size: 12px;
   white-space: nowrap;
+
+  &.can-drag {
+    cursor: grab;
+  }
+
+  &.is-dragging {
+    opacity: 0.45;
+  }
 
   &:hover {
     background: rgba(255, 255, 255, 0.1);
