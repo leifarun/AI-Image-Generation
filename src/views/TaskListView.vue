@@ -726,6 +726,8 @@ const gridOptions = reactive<VxeGridProps>({
   height: gridHeight.value,
   minHeight: 320,
   rowConfig: { keyField: 'id', height: 48 },
+  cellConfig: { height: 48, verticalAlign: 'center' },
+  headerCellConfig: { height: 40, padding: false },
   checkboxConfig: { reserve: true, highlight: true },
   columnConfig: { resizable: true },
   columns: [
@@ -1300,6 +1302,11 @@ watch(isProductMode, async () => {
 
 .table-card :deep(.vxe-header--column) {
   padding: 0;
+}
+
+.table-card :deep(.vxe-table--fixed-left-wrapper .vxe-table--body-wrapper.fixed-left--wrapper),
+.table-card :deep(.vxe-table--fixed-right-wrapper .vxe-table--body-wrapper.fixed-right--wrapper) {
+  top: 40px !important;
 }
 
 .table-card :deep(.vxe-body--column) {
