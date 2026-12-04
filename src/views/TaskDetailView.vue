@@ -97,6 +97,14 @@ const savingTask = ref(false)
 const downloadingZip = ref(false)
 const uploading = ref(false)
 const productPanelOpen = ref(false)
+const activeProductSection = ref('basic')
+const productCreateSections = [
+  { key: 'basic', title: '基本信息' },
+  { key: 'image', title: '图片' },
+  { key: 'aplus', title: 'A+' },
+  { key: 'video', title: '视频' }
+] as const
+let productSectionObserver: IntersectionObserver | null = null
 const showPrompt = ref(false)
 const activePromptText = ref('')
 const activePromptTitle = ref('AI指令')
@@ -452,6 +460,7 @@ function handleColumnResizeStart(event: MouseEvent) {
 async function initializeCreate() {
   detail.value = null
   resultUrls.value = {}
+  createForm.asset_types = isProductCreate.value ? ['image', 'aplus', 'video'] : ['image']
   templates.value = await fetchActiveTemplates()
 
   const results = await Promise.allSettled([
@@ -910,10 +919,6 @@ function assetTypesLabel(types: AssetType[] | undefined): string {
 }
 
 async function submitCreate() {
-  if (!createForm.asset_types.length) {
-    ElMessage.warning('请至少选择一种生成内容')
-    return
-  }
   if (!createForm.msku.trim()) {
     ElMessage.warning('请输入 MSKU')
     return
@@ -1114,8 +1119,39 @@ async function handleRetryRow(row: unknown) {
 
 watch(taskId, initialize, { immediate: true })
 
+function scrollToProductSection(key: string) {
+  activeProductSection.value = key
+  document.getElementById(`product-section-${key}`)?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  })
+}
+
+function setupProductSectionObserver() {
+  productSectionObserver?.disconnect()
+  productSectionObserver = null
+  if (!isProductCreate.value || typeof IntersectionObserver === 'undefined') return
+  productSectionObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+      const key = visible?.target.id.replace('product-section-', '')
+      if (key) activeProductSection.value = key
+    },
+    { rootMargin: '-110px 0px -55% 0px', threshold: [0.1, 0.35, 0.7] }
+  )
+  for (const section of productCreateSections) {
+    const element = document.getElementById(`product-section-${section.key}`)
+    if (element) productSectionObserver.observe(element)
+  }
+}
+
 onMounted(() => {
-  void nextTick(updateStickyOffsets)
+  void nextTick(() => {
+    updateStickyOffsets()
+    setupProductSectionObserver()
+  })
   if (typeof ResizeObserver !== 'undefined') {
     stickyResizeObserver = new ResizeObserver(() => updateStickyOffsets())
     if (workspaceRef.value) stickyResizeObserver.observe(workspaceRef.value)
@@ -1126,6 +1162,7 @@ onBeforeUnmount(() => {
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
   stickyResizeObserver?.disconnect()
+  productSectionObserver?.disconnect()
   removeResizeListeners?.()
 })
 </script>
@@ -1135,7 +1172,10 @@ onBeforeUnmount(() => {
     ref="workspaceRef"
     v-loading="loading"
     class="task-workspace"
-    :class="{ 'detail-workspace': !isCreate }"
+    :class="{
+      'detail-workspace': !isCreate,
+      'product-create-workspace': isProductCreate
+    }"
   >
     <div class="detail-toolbar">
       <el-button
@@ -1166,7 +1206,24 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <el-card v-if="isCreate" shadow="never" class="section-card">
+    <aside v-if="isProductCreate" class="form-anchor-nav">
+      <button
+        v-for="section in productCreateSections"
+        :key="section.key"
+        class="form-anchor-item"
+        :class="{ 'is-active': activeProductSection === section.key }"
+        @click="scrollToProductSection(section.key)"
+      >
+        {{ section.title }}
+      </button>
+    </aside>
+
+    <el-card
+      v-if="isCreate"
+      :id="isProductCreate ? 'product-section-basic' : undefined"
+      shadow="never"
+      class="section-card"
+    >
       <template #header><span class="section-title">基础信息</span></template>
       <el-form label-position="top">
         <el-row :gutter="16">
@@ -1194,13 +1251,13 @@ onBeforeUnmount(() => {
           </el-col>
           <el-col :xs="24" :sm="12" :md="8">
             <el-form-item label="生成内容" required>
-              <el-checkbox-group v-model="createForm.asset_types">
-                <el-checkbox value="image">图片</el-checkbox>
-                <el-checkbox value="aplus">A+</el-checkbox>
-                <el-checkbox value="video">视频</el-checkbox>
-              </el-checkbox-group>
+              <div class="fixed-asset-types">
+                <el-tag size="small" type="info" effect="plain">图片</el-tag>
+                <el-tag size="small" type="info" effect="plain">A+</el-tag>
+                <el-tag size="small" type="info" effect="plain">视频</el-tag>
+              </div>
               <div class="field-hint">
-                图片会正常进入生成队列；A+/视频当前先登记为待开发。
+                产品默认包含图片、A+、视频三个生成项目。
               </div>
             </el-form-item>
           </el-col>
@@ -1480,6 +1537,7 @@ onBeforeUnmount(() => {
 
     <el-card
       v-if="(!isCreate && detail) || (isCreate && imageRequested)"
+      :id="isProductCreate ? 'product-section-image' : undefined"
       shadow="never"
       class="section-card subtemplate-card"
     >
@@ -1759,6 +1817,26 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
+    <el-card
+      v-if="isProductCreate"
+      id="product-section-aplus"
+      shadow="never"
+      class="section-card placeholder-section"
+    >
+      <template #header><span class="section-title">A+</span></template>
+      <el-empty description="A+生成能力待开发" :image-size="64" />
+    </el-card>
+
+    <el-card
+      v-if="isProductCreate"
+      id="product-section-video"
+      shadow="never"
+      class="section-card placeholder-section"
+    >
+      <template #header><span class="section-title">视频</span></template>
+      <el-empty description="视频生成能力待开发" :image-size="64" />
+    </el-card>
+
     <AssembledPromptDialog
       v-if="detail && isAdmin"
       v-model="showPrompt"
@@ -1776,6 +1854,68 @@ onBeforeUnmount(() => {
   min-height: 300px;
 }
 
+.product-create-workspace {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  align-items: start;
+}
+
+.product-create-workspace > .detail-toolbar {
+  grid-column: 1 / -1;
+}
+
+.product-create-workspace > .section-card {
+  grid-column: 2;
+  scroll-margin-top: 72px;
+}
+
+.form-anchor-nav {
+  position: sticky;
+  top: 52px;
+  grid-column: 1;
+  grid-row: 2 / span 10;
+  padding: 12px 0;
+  overflow: hidden;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.form-anchor-item {
+  width: 100%;
+  height: 36px;
+  padding: 10px 20px;
+  border: 0;
+  background: transparent;
+  color: #55585f;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: #005bf5;
+    background: #f4f8ff;
+  }
+
+  &.is-active {
+    color: #005bf5;
+    background: #e5effe;
+  }
+}
+
+.fixed-asset-types {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+}
+
+.placeholder-section :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+
 .detail-workspace {
   .base-info-card {
     order: 1;
@@ -1791,6 +1931,17 @@ onBeforeUnmount(() => {
 
   .subtemplate-card {
     order: 4;
+  }
+}
+
+@media (max-width: 1100px) {
+  .product-create-workspace {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .form-anchor-nav {
+    display: none;
   }
 }
 
