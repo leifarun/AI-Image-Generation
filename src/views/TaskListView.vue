@@ -35,6 +35,7 @@ import {
   avgGenerationMs
 } from '@/utils/datetime'
 import { useUserStore } from '@/stores/user'
+import { FILTER_WIDTHS, TABLE_WIDTHS } from '@/constants/dimensions'
 
 defineOptions({ name: 'TaskListView' })
 
@@ -101,6 +102,18 @@ const freezeSettings = reactive<
   task: { leftFrozen: 2, rightFrozen: 1 },
   product: { leftFrozen: 2, rightFrozen: 1 }
 })
+const filterCssVars = {
+  '--filter-search-field': `${FILTER_WIDTHS.searchField}px`,
+  '--filter-match-mode': `${FILTER_WIDTHS.matchMode}px`,
+  '--filter-search-box': `${FILTER_WIDTHS.searchBox}px`,
+  '--filter-status': `${FILTER_WIDTHS.status}px`,
+  '--filter-site': `${FILTER_WIDTHS.site}px`,
+  '--filter-asset': `${FILTER_WIDTHS.asset}px`,
+  '--filter-creator': `${FILTER_WIDTHS.creator}px`,
+  '--filter-date-type': `${FILTER_WIDTHS.dateType}px`,
+  '--filter-date-range': `${FILTER_WIDTHS.dateRange}px`,
+  '--filter-date-group': `${FILTER_WIDTHS.dateGroup}px`
+}
 
 async function loadData() {
   loading.value = true
@@ -268,11 +281,6 @@ function handleSearch() {
   page.current = 1
   clearSelection()
   loadData()
-}
-
-function openBatchSearch() {
-  batchSearchText.value = filters.batchMskus.join('\n')
-  batchSearchVisible.value = true
 }
 
 function clearBatchSearch() {
@@ -721,30 +729,30 @@ const gridOptions = reactive<VxeGridProps>({
   checkboxConfig: { reserve: true, highlight: true },
   columnConfig: { resizable: true },
   columns: [
-    { type: 'checkbox', width: 28, fixed: 'left', align: 'center', headerAlign: 'center' },
-    { type: 'seq', width: 40, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-    { field: 'image_summary', title: '图片', width: 80, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+    { type: 'checkbox', width: TABLE_WIDTHS.checkbox, fixed: 'left', align: 'center', headerAlign: 'center' },
+    { type: 'seq', width: TABLE_WIDTHS.seq, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
+    { field: 'image_summary', title: '图片', width: TABLE_WIDTHS.image, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
     { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
-    { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
+    { field: 'submitter_name', title: '递交人', width: TABLE_WIDTHS.submitter, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
     {
       field: 'status',
       title: '当前状态',
-      width: 96,
+      width: TABLE_WIDTHS.status,
       slots: { default: 'status' }
     },
-    { field: 'progress_summary', title: '进度', width: 78, slots: { default: 'progress' } },
-    { field: 'asin', title: '竞品ASIN', width: 118 },
-    { field: 'marketplace', title: '竞品站点', width: 96 },
-    { field: 'model', title: 'Ai模型', width: 150, formatter: ({ row }) => modelText(row) },
-    { field: 'template_name', title: '指令模板', width: 140, showOverflow: true },
-    { field: 'actual_cost_summary', title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
-    { field: 'image_count', title: '图片数量', width: 84 },
-    { field: 'created_at', title: '首次创建时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { field: 'first_completed_at', title: '首次结束时间', width: 136, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-    { field: 'first_gen_duration', title: '首次生成耗时', width: 110, slots: { default: 'gen' } },
-    { field: 'first_queue_duration', title: '首次排队耗时', width: 110, slots: { default: 'queue' } },
-    { field: 'avg_duration', title: '平均生成时间', width: 110, slots: { default: 'avg' } },
-    { field: 'result_summary', title: '生成结果', width: 77, fixed: 'right', slots: { default: 'results' } }
+    { field: 'progress_summary', title: '进度', width: TABLE_WIDTHS.progress, slots: { default: 'progress' } },
+    { field: 'asin', title: '竞品ASIN', width: TABLE_WIDTHS.asin },
+    { field: 'marketplace', title: '竞品站点', width: TABLE_WIDTHS.site },
+    { field: 'model', title: 'Ai模型', width: TABLE_WIDTHS.model, formatter: ({ row }) => modelText(row) },
+    { field: 'template_name', title: '指令模板', width: TABLE_WIDTHS.template, showOverflow: true },
+    { field: 'actual_cost_summary', title: '实际成本', width: TABLE_WIDTHS.cost, visible: isAdmin.value, slots: { default: 'cost' } },
+    { field: 'image_count', title: '图片数量', width: TABLE_WIDTHS.imageCount },
+    { field: 'created_at', title: '首次创建时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { field: 'first_completed_at', title: '首次结束时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+    { field: 'first_gen_duration', title: '首次生成耗时', width: TABLE_WIDTHS.duration, slots: { default: 'gen' } },
+    { field: 'first_queue_duration', title: '首次排队耗时', width: TABLE_WIDTHS.duration, slots: { default: 'queue' } },
+    { field: 'avg_duration', title: '平均生成时间', width: TABLE_WIDTHS.duration, slots: { default: 'avg' } },
+    { field: 'result_summary', title: '生成结果', width: TABLE_WIDTHS.result, fixed: 'right', slots: { default: 'results' } }
   ],
   pagerConfig: {
     pageSize: page.size,
@@ -756,25 +764,25 @@ const gridOptions = reactive<VxeGridProps>({
 })
 
 const productColumns: VxeGridProps['columns'] = [
-  { type: 'checkbox', width: 28, fixed: 'left', align: 'center', headerAlign: 'center' },
-  { type: 'seq', width: 40, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-  { field: 'image_summary', title: '图片', width: 80, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
-  { field: 'msku', title: 'MSKU', width: 140, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
-  { field: 'submitter_name', title: '递交人', width: 90, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
-  { field: 'status', title: '当前状态', width: 96, slots: { default: 'status' } },
-  { field: 'progress_summary', title: '进度', width: 78, slots: { default: 'progress' } },
-  { field: 'asin', title: '竞品ASIN', width: 118 },
-  { field: 'marketplace', title: '竞品站点', width: 96 },
-  { field: 'product_summary', title: '竞品资料', width: 240, slots: { default: 'product' } },
-  { field: 'actual_cost_summary', title: '实际成本', width: 90, visible: isAdmin.value, slots: { default: 'cost' } },
-  { field: 'created_at', title: '首次创建日期', width: 140, formatter: ({ cellValue }) => formatDate(cellValue) },
-  { field: 'image_count', title: '图片数量', width: 84 },
-  { field: 'aplus_count', title: 'A+数量', width: 80, align: 'center', formatter: ({ row }) => String(assetCount(row, 'aplus')) },
-  { field: 'video_count', title: '视频数量', width: 80, align: 'center', formatter: ({ row }) => String(assetCount(row, 'video')) },
-  { field: 'image_result', title: '图片生成结果', width: 112, align: 'center', slots: { default: 'imageResult' } },
-  { field: 'aplus_result', title: 'A+生成结果', width: 100, align: 'center', formatter: ({ row }) => assetResultText(row, 'aplus') },
-  { field: 'video_result', title: '视频生成结果', width: 100, align: 'center', formatter: ({ row }) => assetResultText(row, 'video') },
-  { field: 'action', title: '操作', width: 110, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
+  { type: 'checkbox', width: TABLE_WIDTHS.checkbox, fixed: 'left', align: 'center', headerAlign: 'center' },
+  { type: 'seq', width: TABLE_WIDTHS.seq, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
+  { field: 'image_summary', title: '图片', width: TABLE_WIDTHS.image, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
+  { field: 'msku', title: 'MSKU', width: TABLE_WIDTHS.msku, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
+  { field: 'submitter_name', title: '递交人', width: TABLE_WIDTHS.submitter, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
+  { field: 'status', title: '当前状态', width: TABLE_WIDTHS.status, slots: { default: 'status' } },
+  { field: 'progress_summary', title: '进度', width: TABLE_WIDTHS.progress, slots: { default: 'progress' } },
+  { field: 'asin', title: '竞品ASIN', width: TABLE_WIDTHS.asin },
+  { field: 'marketplace', title: '竞品站点', width: TABLE_WIDTHS.site },
+  { field: 'product_summary', title: '竞品资料', width: TABLE_WIDTHS.product, slots: { default: 'product' } },
+  { field: 'actual_cost_summary', title: '实际成本', width: TABLE_WIDTHS.cost, visible: isAdmin.value, slots: { default: 'cost' } },
+  { field: 'created_at', title: '首次创建日期', width: TABLE_WIDTHS.date, formatter: ({ cellValue }) => formatDate(cellValue) },
+  { field: 'image_count', title: '图片数量', width: TABLE_WIDTHS.imageCount },
+  { field: 'aplus_count', title: 'A+数量', width: TABLE_WIDTHS.aplus, align: 'center', formatter: ({ row }) => String(assetCount(row, 'aplus')) },
+  { field: 'video_count', title: '视频数量', width: TABLE_WIDTHS.video, align: 'center', formatter: ({ row }) => String(assetCount(row, 'video')) },
+  { field: 'image_result', title: '图片生成结果', width: TABLE_WIDTHS.imageResult, align: 'center', slots: { default: 'imageResult' } },
+  { field: 'aplus_result', title: 'A+生成结果', width: TABLE_WIDTHS.aplusResult, align: 'center', formatter: ({ row }) => assetResultText(row, 'aplus') },
+  { field: 'video_result', title: '视频生成结果', width: TABLE_WIDTHS.videoResult, align: 'center', formatter: ({ row }) => assetResultText(row, 'video') },
+  { field: 'action', title: '操作', width: TABLE_WIDTHS.action, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
 ]
 
 watch(gridHeight, (height) => {
@@ -794,7 +802,7 @@ watch(isProductMode, async () => {
   <div class="task-list">
     <el-card ref="tableCardRef" shadow="never" class="table-card">
       <div ref="tableToolbarRef" class="table-toolbar">
-        <div class="filter-region">
+        <div class="filter-region" :style="filterCssVars">
           <div class="filter-row">
             <el-select v-model="filters.searchField" class="search-field-filter">
               <el-option value="asin" label="竞品ASIN" />
@@ -837,6 +845,7 @@ watch(isProductMode, async () => {
                     trigger="click"
                     :show-arrow="false"
                     popper-class="batch-search-popover"
+                @show="batchSearchText = filters.batchMskus.join('\n')"
                   >
                     <template #reference>
                       <el-button
@@ -1365,7 +1374,7 @@ watch(isProductMode, async () => {
 
 .search-box {
   position: relative;
-  width: 205px;
+  width: var(--filter-search-box);
   max-width: 100%;
 }
 
@@ -1381,12 +1390,12 @@ watch(isProductMode, async () => {
 }
 
 .search-field-filter {
-  width: 88px;
+  width: var(--filter-search-field);
   flex-shrink: 0;
 }
 
 .match-mode-filter {
-  width: 72px;
+  width: var(--filter-match-mode);
   flex-shrink: 0;
 }
 
@@ -1427,28 +1436,28 @@ watch(isProductMode, async () => {
 }
 
 .status-wrap {
-  width: 100px;
+  width: var(--filter-status);
   flex-shrink: 0;
 }
 
 .marketplace-filter {
-  width: 100px;
+  width: var(--filter-site);
   flex-shrink: 0;
 }
 
 .asset-type-filter {
-  width: 100px;
+  width: var(--filter-asset);
   flex-shrink: 0;
 }
 
 .brand-filter,
 .creator-filter {
-  width: 100px;
+  width: var(--filter-creator);
   flex-shrink: 0;
 }
 
 .date-filter-group {
-  width: 277px;
+  width: var(--filter-date-group);
   min-width: 0;
   flex-shrink: 0;
   display: flex;
@@ -1456,7 +1465,7 @@ watch(isProductMode, async () => {
   height: 30px;
 
   :deep(.el-date-editor) {
-    width: 153px !important;
+    width: var(--filter-date-range) !important;
     min-width: 0 !important;
     border-radius: 0 2px 2px 0;
   }
@@ -1472,7 +1481,7 @@ watch(isProductMode, async () => {
 
 .date-field-fixed,
 .date-field-select {
-  width: 124px;
+  width: var(--filter-date-type);
   flex-shrink: 0;
   height: 30px;
 }
@@ -1799,7 +1808,7 @@ watch(isProductMode, async () => {
   }
 
   .search-box {
-    width: 205px;
+    width: var(--filter-search-box);
   }
 }
 </style>

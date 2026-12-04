@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [0.1.151] - 2026-12-04
+
+### 清理
+
+- 删除调试脚本 `login-debug.mjs`、`e2e-login.mjs`、`smoke.mjs`，并移除 `puppeteer-core` 开发依赖。
+- 删除任务字段 `started_at`、`completed_at`、`prompt_assembled` 的前端与后端写入，视图移除 `result_subtemplate_ids`。
+
+### 重构
+
+- 新增 `src/constants/dimensions.ts` 集中维护表格列宽与筛选栏宽度，`TaskListView` 改用该配置。
+
+### 数据库
+
+- 新增 `docs/db/0065_cleanup_task_fields.sql`，用于删除 `started_at`、`completed_at`、`prompt_assembled` 并重建 `task_view`。
+
 ## [0.1.150] - 2026-12-03
 
 ### 修复

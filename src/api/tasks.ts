@@ -32,13 +32,10 @@ export interface TaskRow {
   failed_count?: number
   result_models: string[] | null
   result_reference_counts: number[] | null
-  result_subtemplate_ids: Array<string | null> | null
   actual_cost: number
   created_by: string
   created_at: string
   updated_at: string
-  started_at: string | null
-  completed_at: string | null
   first_started_at: string | null
   first_completed_at: string | null
   first_result_image: string | null

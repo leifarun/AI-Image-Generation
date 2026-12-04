@@ -1,7 +1,7 @@
 {
   "name": "aipic-studio",
   "private": true,
-  "version": "0.1.150",
+  "version": "0.1.151",
   "type": "module",
   "description": "AI 卖点图工场：豆包 AI 亚马逊卖点图生成工具（内部系统）",
   "scripts": {
@@ -30,7 +30,6 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@vitejs/plugin-vue": "^6.0.11",
-    "puppeteer-core": "^25.18.1",
     "sass": "^1.108.2",
     "typescript": "^6.0.3",
     "unplugin-auto-import": "^21.1.0",

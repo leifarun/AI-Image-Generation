@@ -290,14 +290,6 @@ async function handleTask(taskId: string): Promise<void> {
 
   const t = task as unknown as TaskRow
   console.log(`[task ${taskId}] 任务读取成功，当前资料：标题=${t.product_title ? '有' : '无'}`)
-  // 记录“生成时间”（任务首次轮到处理的时间）；重做后由 retry 函数清空，本次只写一次。
-  const { error: startError } = await supabase.from('tasks')
-    .update({ started_at: new Date().toISOString() })
-    .eq('id', taskId)
-    .is('started_at', null)
-  if (startError) {
-    console.error(`[task ${taskId}] 记录生成时间失败:`, startError)
-  }
   const runtimeSettings = await resolveRuntimeSettings()
   const taskModel = t.model?.trim() ?? ''
   const doubaoModel = taskModel || runtimeSettings.model
@@ -406,8 +398,7 @@ async function handleTask(taskId: string): Promise<void> {
       }
       await supabase.from('tasks').update({
         status: 'failed',
-        error_message: fetchFailReason,
-        completed_at: new Date().toISOString()
+        error_message: fetchFailReason
       }).eq('id', taskId)
       return
     }
@@ -458,7 +449,6 @@ async function handleTask(taskId: string): Promise<void> {
   })
 
   await supabase.from('tasks').update({
-    prompt_assembled: basePrompt,
     subtemplate_prompts: subtemplates.length ? subtemplatePrompts : null
   }).eq('id', taskId)
 
@@ -684,8 +674,7 @@ async function finishTask(
   await supabase.from('tasks').update({
     status,
     error_message: null,
-    redo_subtemplate_id: isRedo && status !== 'succeeded' ? redoSubtemplateId : null,
-    completed_at: hasWaiting ? null : new Date().toISOString()
+    redo_subtemplate_id: isRedo && status !== 'succeeded' ? redoSubtemplateId : null
   }).eq('id', taskId)
 }
 
@@ -1333,8 +1322,7 @@ async function encodeJpegWithinSizeLimit(image: Image, maxBytes: number): Promis
 async function failTask(taskId: string, message: string): Promise<void> {
   const { error } = await supabase.from('tasks').update({
     status: 'failed',
-    error_message: message,
-    completed_at: new Date().toISOString()
+    error_message: message
   }).eq('id', taskId)
   if (error) {
     console.error(`[task ${taskId}] 标记失败时写库也失败（可能仍缺权限）:`, error)
