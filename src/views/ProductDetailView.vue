@@ -7,8 +7,8 @@ import StatusTag from '@/components/StatusTag.vue'
 import { fetchTaskDetail, deleteTask, resolveTaskResultUrls, type AssetType } from '@/api/tasks'
 import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
-import { formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
-import { formatDateTime, formatDurationMs } from '@/utils/datetime'
+import { formatMoney } from '@/constants/pricing'
+import { formatDate } from '@/utils/datetime'
 
 type ProductDetail = Awaited<ReturnType<typeof fetchTaskDetail>>
 
@@ -97,27 +97,6 @@ function assetTypesLabel(): string {
   return requestedAssetTypes.value.map((type) => labels[type]).join('、') || '—'
 }
 
-function durationText(start: string | null, end: string | null): string {
-  if (!start || !end) return '—'
-  const duration = new Date(end).getTime() - new Date(start).getTime()
-  return duration >= 0 ? formatDurationMs(duration) : '—'
-}
-
-const firstGenerationTime = computed(() =>
-  durationText(detail.value?.first_started_at ?? null, detail.value?.first_completed_at ?? null)
-)
-const firstQueueTime = computed(() =>
-  durationText(detail.value?.created_at ?? null, detail.value?.first_completed_at ?? null)
-)
-const averageGenerationTime = computed(() => {
-  const imageCount = detail.value?.image_count ?? 0
-  if (!imageCount || !detail.value?.first_started_at || !detail.value?.first_completed_at) return '—'
-  const duration =
-    new Date(detail.value.first_completed_at).getTime() -
-    new Date(detail.value.first_started_at).getTime()
-  return duration >= 0 ? formatDurationMs(duration / imageCount) : '—'
-})
-
 async function loadDetail() {
   loading.value = true
   try {
@@ -202,15 +181,11 @@ onMounted(loadDetail)
           <div class="base-cell"><span>进度</span><strong>{{ detail.succeeded_count }} / {{ detail.image_count || 0 }}</strong></div>
           <div class="base-cell"><span>竞品ASIN</span><strong>{{ detail.asin || '—' }}</strong></div>
           <div class="base-cell"><span>竞品站点</span><strong>{{ formatMarketplaceLabel(detail.marketplace) }}</strong></div>
-          <div class="base-cell"><span>Ai模型</span><strong>{{ formatDoubaoModelLabel(detail.model) }}</strong></div>
-          <div class="base-cell"><span>指令模板</span><strong>{{ detail.template_name || '—' }}</strong></div>
           <div class="base-cell"><span>实际成本</span><strong>{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</strong></div>
+          <div class="base-cell"><span>首次创建日期</span><strong>{{ formatDate(detail.created_at) }}</strong></div>
           <div class="base-cell"><span>图片数量</span><strong>{{ detail.image_count || 0 }}</strong></div>
-          <div class="base-cell"><span>首次创建时间</span><strong>{{ formatDateTime(detail.created_at) }}</strong></div>
-          <div class="base-cell"><span>首次结束时间</span><strong>{{ formatDateTime(detail.first_completed_at) }}</strong></div>
-          <div class="base-cell"><span>首次生成耗时</span><strong>{{ firstGenerationTime }}</strong></div>
-          <div class="base-cell"><span>首次排队耗时</span><strong>{{ firstQueueTime }}</strong></div>
-          <div class="base-cell"><span>平均生成时间</span><strong>{{ averageGenerationTime }}</strong></div>
+          <div class="base-cell"><span>A+数量</span><strong>0</strong></div>
+          <div class="base-cell"><span>视频数量</span><strong>0</strong></div>
           <div class="base-cell">
             <span>操作</span>
             <strong><el-button link type="danger" size="small" @click="deleteProduct">删除</el-button></strong>
