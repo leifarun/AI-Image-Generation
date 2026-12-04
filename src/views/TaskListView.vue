@@ -924,7 +924,7 @@ watch(isProductMode, async () => {
             <el-select
               v-if="isProductMode"
               v-model="filters.assetType"
-              placeholder="生成内容"
+              placeholder="项目类型"
               clearable
               class="asset-type-filter"
             >

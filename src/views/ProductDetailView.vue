@@ -79,21 +79,24 @@ const assetCards = computed(() => [
     title: '图片区域',
     count: imageResultCount.value,
     requested: requestedAssetTypes.value.includes('image'),
-    emptyText: '暂无图片生成结果'
+    emptyText: '暂无图片生成结果',
+    notRequestedText: '未包含图片项目'
   },
   {
     type: 'aplus' as const,
     title: 'A+区域',
     count: 0,
     requested: requestedAssetTypes.value.includes('aplus'),
-    emptyText: 'A+生成功能待开发'
+    emptyText: 'A+生成功能待开发',
+    notRequestedText: '未包含 A+ 项目'
   },
   {
     type: 'video' as const,
     title: '视频区域',
     count: 0,
     requested: requestedAssetTypes.value.includes('video'),
-    emptyText: '视频生成功能待开发'
+    emptyText: '视频生成功能待开发',
+    notRequestedText: '未包含视频项目'
   }
 ])
 const overallStatus = computed(() => (detail.value ? productOverallStatus(detail.value) : ''))
@@ -343,7 +346,7 @@ onMounted(loadDetail)
         </template>
         <el-empty
           v-else
-          :description="section.requested ? section.emptyText : '当前产品未选择此生成内容'"
+          :description="section.requested ? section.emptyText : section.notRequestedText"
           :image-size="64"
         />
       </el-card>
