@@ -328,9 +328,7 @@ const costEstimate = computed(() => {
 })
 
 const costText = computed(() => {
-  if (!imageRequested.value) return '当前未选择图片生成'
-  if (selectedChildren.value.length && imageCount.value <= 0) return '请选择要生成的图片'
-  if (imageCount.value <= 0) return '选择模板后显示'
+  if (!imageRequested.value || imageCount.value <= 0) return '—'
   return formatCostRange(costEstimate.value)
 })
 
@@ -1226,6 +1224,7 @@ onBeforeUnmount(() => {
     >
       <template #header><span class="section-title">基础信息</span></template>
       <el-form label-position="top">
+        <div class="form-subsection-title">项目共用</div>
         <el-row :gutter="16">
           <el-col :xs="24" :sm="12" :md="8">
             <el-form-item label="MSKU" required>
@@ -1249,20 +1248,21 @@ onBeforeUnmount(() => {
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :sm="12" :md="8">
-            <el-form-item label="生成内容" required>
-              <div class="fixed-asset-types">
-                <el-tag size="small" type="info" effect="plain">图片</el-tag>
-                <el-tag size="small" type="info" effect="plain">A+</el-tag>
-                <el-tag size="small" type="info" effect="plain">视频</el-tag>
-              </div>
-              <div class="field-hint">
-                产品默认包含图片、A+、视频三个生成项目。
-              </div>
+          <el-col :xs="24">
+            <el-form-item label="竞品卖点补充（可选，每行一条）">
+              <el-input
+                v-model="createForm.selling_points"
+                type="textarea"
+                :autosize="{ minRows: 1, maxRows: 6 }"
+                placeholder="竞品需要补充或重点强调的卖点"
+              />
             </el-form-item>
           </el-col>
+        </el-row>
+        <div class="form-subsection-title">图片专用</div>
+        <el-row :gutter="16">
           <el-col v-if="imageRequested" :xs="24" :sm="12" :md="8">
-            <el-form-item label="指令模板" required>
+            <el-form-item label="图片指令模板" required>
               <el-select
                 v-model="createForm.template_id"
                 style="width: 100%"
@@ -1278,7 +1278,7 @@ onBeforeUnmount(() => {
             </el-form-item>
           </el-col>
           <el-col v-if="imageRequested" :xs="24" :sm="12" :md="8">
-            <el-form-item label="Ai模型" required>
+            <el-form-item label="图片Ai模型" required>
               <el-select
                 v-model="createForm.model"
                 filterable
@@ -1302,19 +1302,6 @@ onBeforeUnmount(() => {
                   {{ costModelLabel }}
                 </el-tag>
               </div>
-              <div class="field-hint">
-                按 {{ outputWidth }}×{{ outputHeight }} 输出、每张最多发送 {{ referenceImageLimit }} 张参考图估算。
-              </div>
-            </el-form-item>
-          </el-col>
-          <el-col :xs="24">
-            <el-form-item label="竞品卖点补充（可选，每行一条）">
-              <el-input
-                v-model="createForm.selling_points"
-                type="textarea"
-                :autosize="{ minRows: 1, maxRows: 6 }"
-                placeholder="竞品需要补充或重点强调的卖点"
-              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -1905,11 +1892,18 @@ onBeforeUnmount(() => {
   }
 }
 
-.fixed-asset-types {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
+.form-subsection-title {
+  margin: 2px 0 12px;
+  padding-left: 8px;
+  border-left: 3px solid #005bf5;
+  color: #303133;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+
+  &:not(:first-child) {
+    margin-top: 8px;
+  }
 }
 
 .placeholder-section :deep(.el-card__body) {
