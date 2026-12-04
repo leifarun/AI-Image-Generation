@@ -684,7 +684,7 @@ async function handleCommand(command: string) {
 }
 
 .content--task-workspace {
-  padding-top: 0;
+  padding-top: 12px;
 }
 
 .content--data-list {

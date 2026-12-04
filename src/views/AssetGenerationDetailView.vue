@@ -45,13 +45,13 @@ onMounted(loadTask)
 <style lang="scss" scoped>
 .asset-detail-page {
   min-height: 100%;
-  padding: 0 12px 16px;
+  padding: 0 0 16px;
   background: #f4f6f9;
 }
 
 .detail-toolbar {
   height: 48px;
-  margin: 0 -12px 10px;
+  margin: 0 0 10px;
   padding: 7px 12px;
   display: flex;
   align-items: center;
