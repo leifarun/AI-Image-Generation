@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [0.1.152] - 2026-12-04
+
+### 修复
+
+- 修正 `0065_cleanup_task_fields.sql` 的依赖顺序：先移除依赖旧字段的 `task_view` 与首次时间触发器，再删除 `started_at`、`completed_at` 和 `prompt_assembled`。
+- 首次运行时间触发器改为根据任务状态变化记录 `first_started_at` / `first_completed_at`，不再依赖已删除字段。
+
+### 部署
+
+- `process-task` Edge Function 已重新部署，健康检查返回 `{"ok":true,"service":"process-task"}`。
+- `0065_cleanup_task_fields.sql` 已在 Supabase 执行成功，三个旧任务字段及 `task_view.result_subtemplate_ids` 均已移除，首次时间触发器保留。
+
 ## [0.1.151] - 2026-12-04
 
 ### 清理

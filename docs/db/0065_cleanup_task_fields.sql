@@ -6,11 +6,39 @@
 -- 执行位置：Supabase SQL Editor
 -- ============================================================
 
+-- 旧视图和触发器仍依赖 started_at / completed_at，必须先移除。
+drop view if exists public.task_view;
+drop trigger if exists trg_capture_task_first_run_times on public.tasks;
+
 alter table public.tasks drop column if exists started_at;
 alter table public.tasks drop column if exists completed_at;
 alter table public.tasks drop column if exists prompt_assembled;
 
-drop view if exists public.task_view;
+-- 首次运行时间改由任务状态变化记录，不再依赖已删除的 started_at / completed_at。
+create or replace function public.capture_task_first_run_times()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.first_started_at is null and new.status = 'generating' then
+    new.first_started_at := now();
+  end if;
+
+  if new.first_completed_at is null
+    and new.status in ('succeeded', 'failed', 'partial_success', 'partial_failure') then
+    new.first_completed_at := now();
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger trg_capture_task_first_run_times
+before insert or update of status, first_started_at, first_completed_at
+on public.tasks
+for each row
+execute function public.capture_task_first_run_times();
 
 create view public.task_view as
 select
