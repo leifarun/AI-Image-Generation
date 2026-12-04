@@ -102,11 +102,6 @@ const overallProgress = computed(() => {
   return productProgress(detail.value)
 })
 
-function assetTypesLabel(): string {
-  const labels: Record<AssetType, string> = { image: '图片', aplus: 'A+', video: '视频' }
-  return requestedAssetTypes.value.map((type) => labels[type]).join('、') || '—'
-}
-
 async function loadDetail() {
   loading.value = true
   try {
@@ -179,48 +174,70 @@ onMounted(loadDetail)
 
     <template v-if="detail">
       <el-card shadow="never" class="section-card">
-        <template #header><span class="section-title">基础内容</span></template>
-        <div class="base-grid">
-          <div class="base-cell"><span>MSKU</span><strong>{{ detail.msku || '—' }}</strong></div>
-          <div class="base-cell"><span>生成内容</span><strong>{{ assetTypesLabel() }}</strong></div>
-          <div class="base-cell"><span>递交人</span><strong>{{ detail.submitter_name || detail.creator_name || '—' }}</strong></div>
-          <div class="base-cell">
-            <span>当前状态</span>
-            <strong><StatusTag :status="overallStatus" /></strong>
-          </div>
-          <div class="base-cell"><span>进度</span><strong>{{ overallProgress.done }} / {{ overallProgress.total }}</strong></div>
-          <div class="base-cell">
-            <span>图片状态</span>
-            <strong>
-              <StatusTag v-if="projectStatus(detail, 'image')" :status="projectStatus(detail, 'image')" />
-              <span v-else>—</span>
-            </strong>
-          </div>
-          <div class="base-cell">
-            <span>A+状态</span>
-            <strong>
-              <StatusTag v-if="projectStatus(detail, 'aplus')" :status="projectStatus(detail, 'aplus')" />
-              <span v-else>—</span>
-            </strong>
-          </div>
-          <div class="base-cell">
-            <span>视频状态</span>
-            <strong>
-              <StatusTag v-if="projectStatus(detail, 'video')" :status="projectStatus(detail, 'video')" />
-              <span v-else>—</span>
-            </strong>
-          </div>
-          <div class="base-cell"><span>竞品ASIN</span><strong>{{ detail.asin || '—' }}</strong></div>
-          <div class="base-cell"><span>竞品站点</span><strong>{{ formatMarketplaceLabel(detail.marketplace) }}</strong></div>
-          <div class="base-cell"><span>实际成本</span><strong>{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</strong></div>
-          <div class="base-cell"><span>首次创建日期</span><strong>{{ formatDate(detail.created_at) }}</strong></div>
-          <div class="base-cell"><span>图片数量</span><strong>{{ detail.image_count || 0 }}</strong></div>
-          <div class="base-cell"><span>A+数量</span><strong>0</strong></div>
-          <div class="base-cell"><span>视频数量</span><strong>0</strong></div>
-          <div class="base-cell">
-            <span>操作</span>
-            <strong><el-button link type="danger" size="small" @click="deleteProduct">删除</el-button></strong>
-          </div>
+        <template #header><span class="section-title">基础信息</span></template>
+        <div class="base-groups">
+          <section class="base-group">
+            <div class="base-group-title">三项共用</div>
+            <div class="base-grid base-grid--common">
+              <div class="base-cell"><span>MSKU</span><strong>{{ detail.msku || '—' }}</strong></div>
+              <div class="base-cell"><span>竞品ASIN</span><strong>{{ detail.asin || '—' }}</strong></div>
+              <div class="base-cell"><span>竞品站点</span><strong>{{ formatMarketplaceLabel(detail.marketplace) }}</strong></div>
+              <div class="base-cell"><span>递交人</span><strong>{{ detail.submitter_name || detail.creator_name || '—' }}</strong></div>
+              <div class="base-cell">
+                <span>项目总状态</span>
+                <strong><StatusTag :status="overallStatus" /></strong>
+              </div>
+              <div class="base-cell"><span>项目总进度</span><strong>{{ overallProgress.done }} / {{ overallProgress.total }}</strong></div>
+              <div class="base-cell"><span>首次创建日期</span><strong>{{ formatDate(detail.created_at) }}</strong></div>
+              <div class="base-cell">
+                <span>操作</span>
+                <strong><el-button link type="danger" size="small" @click="deleteProduct">删除</el-button></strong>
+              </div>
+            </div>
+          </section>
+
+          <section class="base-group">
+            <div class="base-group-title">图片专用</div>
+            <div class="base-grid base-grid--image">
+              <div class="base-cell">
+                <span>图片状态</span>
+                <strong>
+                  <StatusTag v-if="projectStatus(detail, 'image')" :status="projectStatus(detail, 'image')" />
+                  <span v-else>—</span>
+                </strong>
+              </div>
+              <div class="base-cell"><span>图片数量</span><strong>{{ detail.image_count || 0 }}</strong></div>
+              <div class="base-cell"><span>图片实际成本</span><strong>{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</strong></div>
+            </div>
+          </section>
+
+          <section class="base-group">
+            <div class="base-group-title">A+专用</div>
+            <div class="base-grid base-grid--pair">
+              <div class="base-cell">
+                <span>A+状态</span>
+                <strong>
+                  <StatusTag v-if="projectStatus(detail, 'aplus')" :status="projectStatus(detail, 'aplus')" />
+                  <span v-else>—</span>
+                </strong>
+              </div>
+              <div class="base-cell"><span>A+数量</span><strong>0</strong></div>
+            </div>
+          </section>
+
+          <section class="base-group">
+            <div class="base-group-title">视频专用</div>
+            <div class="base-grid base-grid--pair">
+              <div class="base-cell">
+                <span>视频状态</span>
+                <strong>
+                  <StatusTag v-if="projectStatus(detail, 'video')" :status="projectStatus(detail, 'video')" />
+                  <span v-else>—</span>
+                </strong>
+              </div>
+              <div class="base-cell"><span>视频数量</span><strong>0</strong></div>
+            </div>
+          </section>
         </div>
       </el-card>
 
@@ -243,6 +260,10 @@ onMounted(loadDetail)
           <div class="competitor-block">
             <span class="field-label">竞品标题</span>
             <div class="field-value">{{ detail.product_title || '—' }}</div>
+          </div>
+          <div class="competitor-block wide">
+            <span class="field-label">竞品卖点补充</span>
+            <div class="field-value multiline">{{ detail.selling_points || '—' }}</div>
           </div>
           <div class="competitor-block wide">
             <span class="field-label">五点描述</span>
@@ -407,12 +428,32 @@ onMounted(loadDetail)
 
 .base-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   overflow: hidden;
   border: 1px solid #e6e8eb;
   border-radius: 6px;
-  background: #e6e8eb;
+  background: #fff;
+}
+
+.base-grid--common {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.base-grid--pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.base-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.base-group-title {
+  margin-bottom: 6px;
+  color: #303133;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .base-cell {
@@ -423,6 +464,8 @@ onMounted(loadDetail)
   flex-direction: column;
   gap: 4px;
   background: #fff;
+  border-right: 1px solid #e6e8eb;
+  border-bottom: 1px solid #e6e8eb;
 
   span {
     color: #909399;
@@ -470,6 +513,10 @@ onMounted(loadDetail)
   font-size: 12px;
   line-height: 1.7;
   word-break: break-word;
+}
+
+.field-value.multiline {
+  white-space: pre-wrap;
 }
 
 .bullet-list {
@@ -561,6 +608,10 @@ onMounted(loadDetail)
 @media (max-width: 1100px) {
   .base-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .base-grid--pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

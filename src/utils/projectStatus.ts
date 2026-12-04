@@ -17,7 +17,14 @@ export function imageProjectStatus(row: TaskRow): string {
   ) {
     return 'waiting'
   }
-  if (status === 'succeeded' || status === 'failed' || status === 'partial_failure') return status
+  if (
+    status === 'succeeded' ||
+    status === 'failed' ||
+    status === 'partial_success' ||
+    status === 'partial_failure'
+  ) {
+    return status
+  }
   return 'waiting'
 }
 
@@ -39,6 +46,7 @@ export function productOverallStatus(row: TaskRow): string {
   if (failed.length) return failed.length === statuses.length ? 'failed' : 'partial_failure'
   if (statuses.length && statuses.every((status) => status === 'succeeded')) return 'succeeded'
   if (statuses.includes('pending_dev')) return 'pending_dev'
+  if (statuses.includes('partial_success')) return 'partial_success'
   return 'waiting'
 }
 

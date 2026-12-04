@@ -39,6 +39,7 @@ import {
 } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { assemblePrompt } from '@/utils/prompt'
+import { productOverallStatus, productProgress, projectStatus } from '@/utils/projectStatus'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
 import {
   DOUBAO_IMAGE_PRICES,
@@ -99,7 +100,7 @@ const uploading = ref(false)
 const productPanelOpen = ref(false)
 const activeProductSection = ref('basic')
 const productCreateSections = [
-  { key: 'basic', title: '基本信息' },
+  { key: 'basic', title: '基础信息' },
   { key: 'image', title: '图片' },
   { key: 'aplus', title: 'A+' },
   { key: 'video', title: '视频' }
@@ -153,6 +154,7 @@ const imageRequested = computed(() => createForm.asset_types.includes('image'))
 const productForm = reactive({
   asin: '',
   marketplace: 'US',
+  selling_points: '',
   product_title: '',
   brand_name: '',
   product_bullets_text: '',
@@ -350,6 +352,12 @@ const costModelLabel = computed(() => {
   return getDoubaoImagePrice(unique[0] || createForm.model).label
 })
 const previewUrls = computed(() => Object.values(resultUrls.value).filter(Boolean))
+const overallProjectStatus = computed(() =>
+  detail.value ? productOverallStatus(detail.value) : ''
+)
+const overallProjectProgress = computed(() =>
+  detail.value ? productProgress(detail.value) : { done: 0, total: 0 }
+)
 
 const isOwner = computed(
   () => Boolean(detail.value && userStore.user && detail.value.created_by === userStore.user.id)
@@ -389,6 +397,7 @@ const productDirty = computed(() => {
   return (
     productForm.asin.trim() !== (detail.value.asin ?? '').trim() ||
     productForm.marketplace !== (detail.value.marketplace ?? '') ||
+    productForm.selling_points.trim() !== (detail.value.selling_points ?? '').trim() ||
     productForm.product_title.trim() !== (detail.value.product_title ?? '').trim() ||
     productForm.brand_name.trim() !== (detail.value.brand_name ?? '').trim() ||
     bullets.join('\n') !== (detail.value.product_bullets ?? []).join('\n') ||
@@ -522,6 +531,7 @@ function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
 function populateProductForm(taskDetail: NonNullable<typeof detail.value>) {
   productForm.asin = taskDetail.asin ?? ''
   productForm.marketplace = taskDetail.marketplace ?? 'US'
+  productForm.selling_points = taskDetail.selling_points ?? ''
   productForm.product_title = taskDetail.product_title ?? ''
   productForm.brand_name = taskDetail.brand_name ?? ''
   productForm.product_bullets_text = (taskDetail.product_bullets ?? []).join('\n')
@@ -762,7 +772,8 @@ function detailUpdatePayload() {
   return {
     ...productPayload(),
     asin: productForm.asin.trim(),
-    marketplace: productForm.marketplace
+    marketplace: productForm.marketplace,
+    selling_points: productForm.selling_points.trim()
   }
 }
 
@@ -872,7 +883,7 @@ function openRowPrompt(row: unknown, index: number): void {
     bullets,
     images,
     compliance_redlines: parent?.compliance_redlines ?? '',
-    all_selling_points: detail.value.selling_points ?? '',
+    all_selling_points: productForm.selling_points,
     image_count: subtemplateRows.value.length,
     asin: detail.value.asin,
     marketplace: detail.value.marketplace,
@@ -911,17 +922,6 @@ function firstAverageText(row: {
   return formatDurationMs(
     avgGenerationMs(row.first_started_at, row.first_completed_at, row.image_count)
   )
-}
-
-function assetTypesLabel(types: AssetType[] | undefined): string {
-  const labels: Record<AssetType, string> = {
-    image: '图片',
-    aplus: 'A+',
-    video: '视频'
-  }
-  return (types?.length ? types : (['image'] as AssetType[]))
-    .map((type) => labels[type])
-    .join(' / ')
 }
 
 async function submitCreate() {
@@ -1232,7 +1232,7 @@ onBeforeUnmount(() => {
     >
       <template #header><span class="section-title">基础信息</span></template>
       <el-form label-position="top">
-        <div class="form-subsection-title">项目共用</div>
+        <div class="form-subsection-title">三项共用</div>
         <el-row :gutter="16">
           <el-col :xs="24" :sm="12" :md="8">
             <el-form-item label="MSKU" required>
@@ -1305,7 +1305,7 @@ onBeforeUnmount(() => {
           <el-col v-if="imageRequested" :xs="24" :sm="12" :md="8">
             <el-form-item label="预计成本">
               <div class="cost-line">
-                <span class="cost-amount">{{ costText }}</span>
+                <span class="cost-amount" :class="{ 'is-empty': !hasCostEstimate }">{{ costText }}</span>
                 <el-tag v-if="hasCostEstimate" size="small" type="info" effect="plain">
                   {{ costModelLabel }}
                 </el-tag>
@@ -1317,72 +1317,124 @@ onBeforeUnmount(() => {
     </el-card>
 
     <el-card v-else-if="detail" shadow="never" class="section-card base-info-card">
-      <template #header><span class="section-title">基础内容</span></template>
-      <div class="base-info-grid">
-        <div class="base-info-cell">
-          <span class="bi-label">MSKU</span>
-          <span class="bi-value">{{ detail.msku || '—' }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">生成内容</span>
-          <span class="bi-value">{{ assetTypesLabel(detail.requested_asset_types) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">递交人</span>
-          <span class="bi-value">{{ detail.submitter_name || detail.creator_name || '—' }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">当前状态</span>
-          <span class="bi-value"><StatusTag :status="detail.display_status || detail.status" /></span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">进度</span>
-          <span class="bi-value">{{ detail.succeeded_count }} / {{ subtemplateRows.length || detail.image_count }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">竞品ASIN</span>
-          <span class="bi-value">{{ detail.asin }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">竞品站点</span>
-          <span class="bi-value">{{ formatMarketplaceLabel(detail.marketplace) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">Ai模型</span>
-          <span class="bi-value">{{ formatDoubaoModelLabel(detail.model) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">指令模板</span>
-          <span class="bi-value">{{ detail.template_name || '—' }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">实际成本</span>
-          <span class="bi-value">{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">图片数量</span>
-          <span class="bi-value">{{ detail.image_count || subtemplateRows.length }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">首次创建时间</span>
-          <span class="bi-value">{{ formatDateTime(detail.created_at) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">首次结束时间</span>
-          <span class="bi-value">{{ formatDateTime(detail.first_completed_at) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">首次生成耗时</span>
-          <span class="bi-value">{{ firstGenerationText(detail) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">首次排队耗时</span>
-          <span class="bi-value">{{ firstQueueText(detail) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">平均生成时间</span>
-          <span class="bi-value">{{ firstAverageText(detail) }}</span>
-        </div>
+      <template #header><span class="section-title">基础信息</span></template>
+      <div class="base-info-groups">
+        <section class="base-info-group">
+          <div class="base-info-group-title">三项共用</div>
+          <div class="base-info-grid base-info-grid--common">
+            <div class="base-info-cell">
+              <span class="bi-label">MSKU</span>
+              <span class="bi-value">{{ detail.msku || '—' }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">竞品ASIN</span>
+              <span class="bi-value">{{ detail.asin }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">竞品站点</span>
+              <span class="bi-value">{{ formatMarketplaceLabel(detail.marketplace) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">递交人</span>
+              <span class="bi-value">{{ detail.submitter_name || detail.creator_name || '—' }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">项目总状态</span>
+              <span class="bi-value"><StatusTag :status="overallProjectStatus" /></span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">项目总进度</span>
+              <span class="bi-value">{{ overallProjectProgress.done }} / {{ overallProjectProgress.total }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="base-info-group">
+          <div class="base-info-group-title">图片专用</div>
+          <div class="base-info-grid base-info-grid--image">
+            <div class="base-info-cell">
+              <span class="bi-label">图片状态</span>
+              <span class="bi-value">
+                <StatusTag v-if="projectStatus(detail, 'image')" :status="projectStatus(detail, 'image')" />
+                <span v-else>—</span>
+              </span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">图片进度</span>
+              <span class="bi-value">{{ detail.succeeded_count }} / {{ subtemplateRows.length || detail.image_count }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">图片AI模型</span>
+              <span class="bi-value">{{ formatDoubaoModelLabel(detail.model) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">图片指令模板</span>
+              <span class="bi-value">{{ detail.template_name || '—' }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">图片数量</span>
+              <span class="bi-value">{{ detail.image_count || subtemplateRows.length }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">图片实际成本</span>
+              <span class="bi-value">{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">首次创建时间</span>
+              <span class="bi-value">{{ formatDateTime(detail.created_at) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">首次结束时间</span>
+              <span class="bi-value">{{ formatDateTime(detail.first_completed_at) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">首次生成耗时</span>
+              <span class="bi-value">{{ firstGenerationText(detail) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">首次排队耗时</span>
+              <span class="bi-value">{{ firstQueueText(detail) }}</span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">平均生成时间</span>
+              <span class="bi-value">{{ firstAverageText(detail) }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="base-info-group">
+          <div class="base-info-group-title">A+专用</div>
+          <div class="base-info-grid base-info-grid--pair">
+            <div class="base-info-cell">
+              <span class="bi-label">A+状态</span>
+              <span class="bi-value">
+                <StatusTag v-if="projectStatus(detail, 'aplus')" :status="projectStatus(detail, 'aplus')" />
+                <span v-else>—</span>
+              </span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">A+数量</span>
+              <span class="bi-value">0</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="base-info-group">
+          <div class="base-info-group-title">视频专用</div>
+          <div class="base-info-grid base-info-grid--pair">
+            <div class="base-info-cell">
+              <span class="bi-label">视频状态</span>
+              <span class="bi-value">
+                <StatusTag v-if="projectStatus(detail, 'video')" :status="projectStatus(detail, 'video')" />
+                <span v-else>—</span>
+              </span>
+            </div>
+            <div class="base-info-cell">
+              <span class="bi-label">视频数量</span>
+              <span class="bi-value">0</span>
+            </div>
+          </div>
+        </section>
       </div>
     </el-card>
 
@@ -1497,6 +1549,14 @@ onBeforeUnmount(() => {
               </el-form-item>
             </div>
           </div>
+          <el-form-item v-if="!isCreate" label="竞品卖点补充（可选，每行一条）">
+            <el-input
+              v-model="productForm.selling_points"
+              type="textarea"
+              :autosize="{ minRows: 1, maxRows: 6 }"
+              placeholder="竞品需要补充或重点强调的卖点"
+            />
+          </el-form-item>
         </el-form>
         <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="handleFiles" />
         <input ref="referenceFileInput" type="file" accept="image/*" hidden @change="handleReferenceFile" />
@@ -1819,6 +1879,7 @@ onBeforeUnmount(() => {
       class="section-card placeholder-section"
     >
       <template #header><span class="section-title">A+</span></template>
+      <div class="placeholder-label">A+专用字段</div>
       <el-empty description="A+生成能力待开发" :image-size="64" />
     </el-card>
 
@@ -1829,6 +1890,7 @@ onBeforeUnmount(() => {
       class="section-card placeholder-section"
     >
       <template #header><span class="section-title">视频</span></template>
+      <div class="placeholder-label">视频专用字段</div>
       <el-empty description="视频生成能力待开发" :image-size="64" />
     </el-card>
 
@@ -1916,6 +1978,13 @@ onBeforeUnmount(() => {
 
 .placeholder-section :deep(.el-card__body) {
   padding: 12px 16px;
+}
+
+.placeholder-label {
+  margin-bottom: 8px;
+  color: #606266;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .detail-workspace {
@@ -2081,12 +2150,36 @@ onBeforeUnmount(() => {
 
 .base-info-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
-  background: #e6e8eb;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #fff;
   border: 1px solid #e6e8eb;
   border-radius: 6px;
   overflow: hidden;
+}
+
+.base-info-grid--common {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.base-info-grid--pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.base-info-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.base-info-group + .base-info-group {
+  padding-top: 2px;
+}
+
+.base-info-group-title {
+  margin-bottom: 6px;
+  color: #303133;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .base-info-cell {
@@ -2096,6 +2189,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   padding: 8px 10px;
   background: #fff;
+  border-right: 1px solid #e6e8eb;
+  border-bottom: 1px solid #e6e8eb;
 }
 
 .bi-label {
@@ -2120,6 +2215,10 @@ onBeforeUnmount(() => {
 @media (max-width: 1200px) {
   .base-info-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .base-info-grid--pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2149,6 +2248,11 @@ onBeforeUnmount(() => {
   font-size: 16px;
   font-weight: 600;
   color: #e6a23c;
+
+  &.is-empty {
+    color: #909399;
+    font-weight: 500;
+  }
 }
 
 .image-action-row {

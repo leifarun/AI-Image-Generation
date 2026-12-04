@@ -308,6 +308,7 @@ export async function deleteTask(id: string): Promise<void> {
 export async function updateTaskProductData(
   id: string,
   data: {
+    selling_points: string
     product_title: string
     brand_name: string
     product_bullets: string[]
@@ -327,6 +328,7 @@ export async function updateTaskProductData(
     productTitle || brandName || productBullets.length || productImages.length
   )
   const payload: Record<string, unknown> = {
+    selling_points: data.selling_points.trim(),
     product_title: productTitle || null,
     brand_name: brandName || null,
     product_bullets: productBullets.length ? productBullets : null,
