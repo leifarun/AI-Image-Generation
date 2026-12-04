@@ -327,10 +327,18 @@ const costEstimate = computed(() => {
   )
 })
 
-const costText = computed(() => {
-  if (!imageRequested.value || imageCount.value <= 0) return '—'
-  return formatCostRange(costEstimate.value)
-})
+const hasCostEstimate = computed(
+  () =>
+    imageRequested.value &&
+    Boolean(createForm.template_id) &&
+    Boolean(createForm.model) &&
+    imageCount.value > 0 &&
+    (selectedChildren.value.length === 0 || selectedSubtemplateIds.value.length > 0)
+)
+
+const costText = computed(() =>
+  hasCostEstimate.value ? formatCostRange(costEstimate.value) : '—'
+)
 
 const costModelLabel = computed(() => {
   const models = subtemplateRows.value
@@ -1298,7 +1306,7 @@ onBeforeUnmount(() => {
             <el-form-item label="预计成本">
               <div class="cost-line">
                 <span class="cost-amount">{{ costText }}</span>
-                <el-tag v-if="imageCount > 0" size="small" type="info" effect="plain">
+                <el-tag v-if="hasCostEstimate" size="small" type="info" effect="plain">
                   {{ costModelLabel }}
                 </el-tag>
               </div>
