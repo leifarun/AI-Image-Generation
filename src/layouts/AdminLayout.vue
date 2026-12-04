@@ -65,8 +65,8 @@ const railDefinitions: RailEntry[] = [
         children: [
           { key: 'products', title: NAV_TITLES.productManagement, path: '/products' },
           { key: 'task-image', title: NAV_TITLES.imageGeneration, path: '/tasks' },
-          { key: 'task-aplus', title: 'A+生成', disabled: true },
-          { key: 'task-video', title: '视频生成', disabled: true }
+          { key: 'task-aplus', title: NAV_TITLES.aplusGeneration, disabled: true },
+          { key: 'task-video', title: NAV_TITLES.videoGeneration, disabled: true }
         ]
       }
     ]
@@ -208,6 +208,8 @@ const isTaskWorkspaceRoute = computed(
   () =>
     route.name === 'task-create' ||
     route.name === 'task-detail' ||
+    route.name === 'task-aplus-detail' ||
+    route.name === 'task-video-detail' ||
     route.name === 'product-create'
 )
 const isDataListRoute = computed(

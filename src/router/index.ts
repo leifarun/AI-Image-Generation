@@ -41,10 +41,28 @@ const router = createRouter({
           meta: { title: '新建产品' }
         },
         {
+          path: 'products/:id',
+          name: 'product-detail',
+          component: () => import('@/views/ProductDetailView.vue'),
+          meta: { title: '产品详情' }
+        },
+        {
           path: 'tasks/new',
           name: 'task-create',
           component: () => import('@/views/TaskDetailView.vue'),
           meta: { title: '新建任务' }
+        },
+        {
+          path: 'tasks/:id/aplus',
+          name: 'task-aplus-detail',
+          component: () => import('@/views/AssetGenerationDetailView.vue'),
+          meta: { title: NAV_TITLES.aplusGeneration, assetType: 'aplus' }
+        },
+        {
+          path: 'tasks/:id/video',
+          name: 'task-video-detail',
+          component: () => import('@/views/AssetGenerationDetailView.vue'),
+          meta: { title: NAV_TITLES.videoGeneration, assetType: 'video' }
         },
         {
           path: 'tasks/:id',

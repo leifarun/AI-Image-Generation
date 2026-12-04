@@ -86,6 +86,7 @@ const isAdmin = computed(() => userStore.role === 'admin')
 const isProductCreate = computed(
   () => route.name === 'product-create' || route.path === '/products/new'
 )
+const isFromProductOverview = computed(() => route.query.from === 'product')
 const isCreate = computed(
   () => route.name === 'task-create' || route.path === '/tasks/new' || isProductCreate.value
 )
@@ -1165,8 +1166,17 @@ onBeforeUnmount(() => {
     :class="{ 'detail-workspace': !isCreate }"
   >
     <div class="detail-toolbar">
-      <el-button size="small" @click="router.push(isProductCreate ? '/products' : '/tasks')">
-        {{ isProductCreate ? '返回产品管理' : '返回列表' }}
+      <el-button
+        size="small"
+        @click="router.push(
+          isProductCreate
+            ? '/products'
+            : isFromProductOverview
+              ? `/products/${route.params.id}`
+              : '/tasks'
+        )"
+      >
+        {{ isProductCreate || isFromProductOverview ? '返回产品管理' : '返回列表' }}
       </el-button>
       <span class="title">
         {{ isCreate ? (isProductCreate ? '新建产品' : '新建生成任务') : '任务详情' }}

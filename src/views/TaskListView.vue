@@ -664,7 +664,7 @@ async function handleDelete(row: TaskRow) {
 }
 
 function openResults(row: TaskRow) {
-  router.push(`/tasks/${row.id}`)
+  router.push(isProductMode.value ? `/products/${row.id}` : `/tasks/${row.id}`)
 }
 
 function handlePageChange({ currentPage, pageSize }: { currentPage: number; pageSize: number }) {
