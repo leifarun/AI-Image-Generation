@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { NAV_TITLES } from '@/constants/navigation'
 import { useUserStore } from '@/stores/user'
 
 const router = createRouter({
@@ -14,19 +15,24 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/layouts/AdminLayout.vue'),
-      redirect: '/tasks',
       children: [
+        {
+          path: '',
+          name: 'global-patrol',
+          component: () => import('@/views/GlobalPatrolView.vue'),
+          meta: { title: NAV_TITLES.globalPatrol }
+        },
         {
           path: 'tasks',
           name: 'task-list',
           component: () => import('@/views/TaskListView.vue'),
-          meta: { title: '生成任务' }
+          meta: { title: NAV_TITLES.imageGeneration }
         },
         {
           path: 'products',
           name: 'product-list',
           component: () => import('@/views/TaskListView.vue'),
-          meta: { title: '产品管理' }
+          meta: { title: NAV_TITLES.productManagement }
         },
         {
           path: 'products/new',
@@ -50,25 +56,25 @@ const router = createRouter({
           path: 'sop-templates',
           name: 'sop-templates',
           component: () => import('@/views/SopTemplatesView.vue'),
-          meta: { title: '指令模板', requiresAdmin: true }
+          meta: { title: NAV_TITLES.imageTemplates, requiresAdmin: true }
         },
         {
           path: 'settings/staff',
           name: 'staff-accounts',
           component: () => import('@/views/StaffAccountsView.vue'),
-          meta: { title: '员工账号', requiresAdmin: true }
+          meta: { title: NAV_TITLES.staffAccounts, requiresAdmin: true }
         },
         {
           path: 'settings/general',
           name: 'system-settings',
           component: () => import('@/views/SystemSettingsView.vue'),
-          meta: { title: '配置参数', requiresAdmin: true }
+          meta: { title: NAV_TITLES.imageSettings, requiresAdmin: true }
         }
       ]
     },
     {
       path: '/:pathMatch(.*)*',
-      redirect: '/tasks'
+      redirect: '/'
     }
   ]
 })

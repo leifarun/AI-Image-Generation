@@ -27,7 +27,7 @@ async function handleLogin() {
   try {
     await userStore.login(form.loginId, form.password)
     ElMessage.success('登录成功')
-    router.push((route.query.redirect as string) || '/tasks')
+    router.push((route.query.redirect as string) || '/')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '登录失败')
   } finally {

@@ -13,6 +13,7 @@ import {
   Setting,
   User
 } from '@element-plus/icons-vue'
+import { NAV_TITLES } from '@/constants/navigation'
 import { useUserStore } from '@/stores/user'
 
 interface MenuItem {
@@ -51,7 +52,7 @@ const companyLogoUrl = `${import.meta.env.BASE_URL}company-logo.png`
 const railDefinitions: RailEntry[] = [
   {
     key: 'global-patrol',
-    title: '全局巡检台',
+    title: NAV_TITLES.globalPatrol,
     icon: Monitor,
     disabled: true
   },
@@ -62,8 +63,8 @@ const railDefinitions: RailEntry[] = [
     groups: [
       {
         children: [
-          { key: 'products', title: '产品管理', path: '/products' },
-          { key: 'task-image', title: '图片生成', path: '/tasks' },
+          { key: 'products', title: NAV_TITLES.productManagement, path: '/products' },
+          { key: 'task-image', title: NAV_TITLES.imageGeneration, path: '/tasks' },
           { key: 'task-aplus', title: 'A+生成', disabled: true },
           { key: 'task-video', title: '视频生成', disabled: true }
         ]
@@ -79,7 +80,7 @@ const railDefinitions: RailEntry[] = [
       {
         title: '模板',
         children: [
-          { key: 'sop-image', title: '图片指令模板', path: '/sop-templates' },
+          { key: 'sop-image', title: NAV_TITLES.imageTemplates, path: '/sop-templates' },
           { key: 'sop-aplus', title: 'A+指令模板', disabled: true },
           { key: 'sop-video', title: '视频指令模板', disabled: true }
         ]
@@ -88,7 +89,7 @@ const railDefinitions: RailEntry[] = [
   },
   {
     key: 'staff',
-    title: '员工账号',
+    title: NAV_TITLES.staffAccounts,
     path: '/settings/staff',
     icon: User,
     adminOnly: true
@@ -102,7 +103,7 @@ const railDefinitions: RailEntry[] = [
       {
         title: '设置',
         children: [
-          { key: 'setting-image', title: '图片配置', path: '/settings/general' },
+          { key: 'setting-image', title: NAV_TITLES.imageSettings, path: '/settings/general' },
           { key: 'setting-aplus', title: 'A+配置', disabled: true },
           { key: 'setting-video', title: '视频配置', disabled: true }
         ]
@@ -112,6 +113,7 @@ const railDefinitions: RailEntry[] = [
 ]
 
 function railKeyForPath(path: string): string {
+  if (path === '/') return 'global-patrol'
   if (path.startsWith('/products') || path.startsWith('/tasks')) return 'tasks'
   if (path.startsWith('/sop-templates')) return 'sop-templates'
   if (path.startsWith('/settings/staff')) return 'staff'
@@ -139,7 +141,7 @@ watch(
   }
 )
 
-const HOME_TAB: TopTab = { path: '/', title: '首页', closable: false }
+const HOME_TAB: TopTab = { path: '/', title: NAV_TITLES.globalPatrol, closable: false }
 
 function loadTopTabs(): TopTab[] {
   try {
@@ -148,7 +150,10 @@ function loadTopTabs(): TopTab[] {
     const tabs = stored.filter(
       (tab): tab is TopTab =>
         Boolean(tab && typeof tab.path === 'string' && typeof tab.title === 'string')
-    )
+    ).map((tab) => {
+      const title = router.resolve(tab.path).meta.title
+      return { ...tab, title: typeof title === 'string' ? title : tab.title }
+    })
     return [HOME_TAB, ...tabs.filter((tab) => tab.path !== HOME_TAB.path)]
   } catch {
     return [HOME_TAB]
