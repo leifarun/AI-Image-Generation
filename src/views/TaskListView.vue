@@ -121,7 +121,7 @@ async function loadData() {
     const result = await fetchTasks({
       page: page.current,
       pageSize: page.size,
-      mskus: isProductMode.value && filters.batchMskus.length ? filters.batchMskus : undefined,
+      mskus: filters.batchMskus.length ? filters.batchMskus : undefined,
       keyword: filters.keyword.trim() || undefined,
       keywordField: filters.searchField,
       keywordMode: filters.matchMode,
@@ -238,7 +238,7 @@ function taskQuery(pageNumber: number, pageSize: number) {
   return {
     page: pageNumber,
     pageSize,
-    mskus: isProductMode.value && filters.batchMskus.length ? filters.batchMskus : undefined,
+    mskus: filters.batchMskus.length ? filters.batchMskus : undefined,
     keyword: filters.keyword.trim() || undefined,
     keywordField: filters.searchField,
     keywordMode: filters.matchMode,
@@ -840,14 +840,13 @@ watch(isProductMode, async () => {
                     @click="handleSearch"
                   />
                   <el-popover
-                    v-if="isProductMode"
                     v-model:visible="batchSearchVisible"
                     placement="bottom-end"
                     :width="300"
                     trigger="click"
                     :show-arrow="false"
                     popper-class="batch-search-popover"
-                @show="batchSearchText = filters.batchMskus.join('\n')"
+                    @show="batchSearchText = filters.batchMskus.join('\n')"
                   >
                     <template #reference>
                       <el-button
@@ -1520,8 +1519,19 @@ watch(isProductMode, async () => {
   flex-shrink: 0;
 }
 
-.add-product-button {
-  margin-right: 0;
+.table-toolbar :deep(.add-product-button.el-button:not(.is-link)) {
+  --el-button-bg-color: #005bf5;
+  --el-button-border-color: #005bf5;
+  --el-button-hover-bg-color: #337dff;
+  --el-button-hover-border-color: #337dff;
+  --el-button-active-bg-color: #004bd1;
+  --el-button-active-border-color: #004bd1;
+  height: 30px;
+  margin-right: 6px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  font-weight: 400;
+  line-height: 18px;
 }
 
 .toolbar-actions {
