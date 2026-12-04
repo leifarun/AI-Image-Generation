@@ -75,7 +75,6 @@ const searchPlaceholder = computed(() => {
 })
 
 const tableData = ref<TaskRow[]>([])
-const thumbnails = ref<Record<string, string>>({})
 const resultThumbs = ref<Record<string, string[]>>({})
 const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
 const loading = ref(false)
@@ -138,7 +137,7 @@ async function loadData() {
     })
     tableData.value = result.rows
     total.value = result.total
-    void loadThumbnails(result.rows)
+    if (!isProductMode.value) void loadThumbnails(result.rows)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载任务失败')
   } finally {
@@ -188,11 +187,6 @@ async function loadThumbnails(rows: TaskRow[]) {
     }
   }
   resultThumbs.value = { ...resultThumbs.value, ...next }
-  const first: Record<string, string> = {}
-  for (const [id, urls] of Object.entries(next)) {
-    if (urls[0]) first[id] = urls[0]
-  }
-  thumbnails.value = { ...thumbnails.value, ...first }
 }
 
 function orderedGeneratedImagePaths(
@@ -325,25 +319,79 @@ function handleReset() {
   loadData()
 }
 
+function hasRequestedAsset(row: TaskRow, type: AssetType): boolean {
+  const requested = row.requested_asset_types?.length ? row.requested_asset_types : ['image']
+  return requested.includes(type)
+}
+
+function requestedAssets(row: TaskRow): AssetType[] {
+  return row.requested_asset_types?.length ? row.requested_asset_types : ['image']
+}
+
+function imageProjectStatus(row: TaskRow): string {
+  const status = row.display_status || row.status
+  if (status === 'succeeded' || status === 'failed' || status === 'partial_failure') return status
+  return 'waiting'
+}
+
+function projectStatus(row: TaskRow, type: AssetType): string | null {
+  if (!hasRequestedAsset(row, type)) return null
+  return type === 'image' ? imageProjectStatus(row) : 'pending_dev'
+}
+
+function enabledProjectStatuses(row: TaskRow): string[] {
+  return requestedAssets(row)
+    .map((type) => projectStatus(row, type))
+    .filter((status): status is string => Boolean(status))
+}
+
+function productOverallStatus(row: TaskRow): string {
+  const statuses = enabledProjectStatuses(row)
+  if (statuses.includes('waiting')) return 'waiting'
+  const failed = statuses.filter((status) => status === 'failed' || status === 'partial_failure')
+  if (failed.length) return failed.length === statuses.length ? 'failed' : 'partial_failure'
+  if (statuses.length && statuses.every((status) => status === 'succeeded')) return 'succeeded'
+  if (statuses.includes('pending_dev')) return 'pending_dev'
+  return 'waiting'
+}
+
+function displayedStatus(row: TaskRow): string {
+  return isProductMode.value ? productOverallStatus(row) : row.display_status || row.status
+}
+
+function productProgress(row: TaskRow): { done: number; total: number } {
+  const statuses = enabledProjectStatuses(row)
+  return {
+    done: statuses.filter((status) => status === 'succeeded').length,
+    total: statuses.length
+  }
+}
+
 function progressText(row: TaskRow): string {
+  if (isProductMode.value) {
+    const progress = productProgress(row)
+    return `${progress.done}/${progress.total}`
+  }
   if (!hasRequestedAsset(row, 'image')) return '—'
   const done = Number(row.succeeded_count ?? 0)
   const total = Math.max(1, Number(row.image_count ?? 0))
   return `${done}/${total}`
 }
 
-function hasRequestedAsset(row: TaskRow, type: AssetType): boolean {
-  const requested = row.requested_asset_types?.length ? row.requested_asset_types : ['image']
-  return requested.includes(type)
+function progressDone(row: TaskRow): boolean {
+  if (isProductMode.value) {
+    const progress = productProgress(row)
+    return progress.total > 0 && progress.done === progress.total
+  }
+  return (row.succeeded_count ?? 0) >= row.image_count
+}
+
+function productImageUrls(row: TaskRow): string[] {
+  return (row.product_images ?? []).filter(Boolean)
 }
 
 function assetCount(row: TaskRow, type: AssetType): number {
   return hasRequestedAsset(row, type) ? 1 : 0
-}
-
-function assetResultText(row: TaskRow, type: AssetType): string {
-  if (!hasRequestedAsset(row, type)) return '—'
-  return '待开发'
 }
 
 function modelText(row: TaskRow): string {
@@ -374,7 +422,7 @@ function avgText(row: TaskRow): string {
 }
 
 function galleryWidth(row: TaskRow): number {
-  const count = Math.max(1, resultThumbs.value[row.id]?.length ?? 1)
+  const count = Math.max(1, productImageUrls(row).length)
   return Math.min(820, Math.max(220, count * 104 + 16))
 }
 
@@ -394,10 +442,10 @@ interface ColumnTemplate {
 }
 
 const taskColumnOptions: ListColumnOption[] = [
-  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
+  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => productImageUrls(row)[0] ?? '' },
   { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
   { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
-  { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(row.display_status || row.status) },
+  { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(displayedStatus(row)) },
   { field: 'progress_summary', title: '进度', exportValue: (row) => progressText(row) },
   { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
   { field: 'marketplace', title: '竞品站点', exportValue: (row) => row.marketplace },
@@ -414,10 +462,10 @@ const taskColumnOptions: ListColumnOption[] = [
 ]
 
 const productColumnOptions: ListColumnOption[] = [
-  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
+  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => productImageUrls(row)[0] ?? '' },
   { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
   { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
-  { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(row.display_status || row.status) },
+  { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(displayedStatus(row)) },
   { field: 'progress_summary', title: '进度', exportValue: (row) => progressText(row) },
   { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
   { field: 'marketplace', title: '竞品站点', exportValue: (row) => row.marketplace },
@@ -427,9 +475,9 @@ const productColumnOptions: ListColumnOption[] = [
   { field: 'image_count', title: '图片数量', exportValue: (row) => row.image_count ?? 0 },
   { field: 'aplus_count', title: 'A+数量', exportValue: (row) => assetCount(row, 'aplus') },
   { field: 'video_count', title: '视频数量', exportValue: (row) => assetCount(row, 'video') },
-  { field: 'image_result', title: '图片生成结果', exportValue: (row) => thumbnails.value[row.id] ?? row.first_result_image ?? '' },
-  { field: 'aplus_result', title: 'A+生成结果', exportValue: (row) => assetResultText(row, 'aplus') },
-  { field: 'video_result', title: '视频生成结果', exportValue: (row) => assetResultText(row, 'video') },
+  { field: 'image_status', title: '图片状态', exportValue: (row) => projectStatus(row, 'image') ? getStatusLabel(projectStatus(row, 'image')) : '—' },
+  { field: 'aplus_status', title: 'A+状态', exportValue: (row) => projectStatus(row, 'aplus') ? getStatusLabel(projectStatus(row, 'aplus')) : '—' },
+  { field: 'video_status', title: '视频状态', exportValue: (row) => projectStatus(row, 'video') ? getStatusLabel(projectStatus(row, 'video')) : '—' },
   { field: 'action', title: '操作', locked: true, exportable: false, exportValue: () => '' }
 ]
 
@@ -781,9 +829,9 @@ const productColumns: VxeGridProps['columns'] = [
   { field: 'image_count', title: '图片数量', width: TABLE_WIDTHS.imageCount },
   { field: 'aplus_count', title: 'A+数量', width: TABLE_WIDTHS.aplus, align: 'center', formatter: ({ row }) => String(assetCount(row, 'aplus')) },
   { field: 'video_count', title: '视频数量', width: TABLE_WIDTHS.video, align: 'center', formatter: ({ row }) => String(assetCount(row, 'video')) },
-  { field: 'image_result', title: '图片生成结果', width: TABLE_WIDTHS.imageResult, align: 'center', slots: { default: 'imageResult' } },
-  { field: 'aplus_result', title: 'A+生成结果', width: TABLE_WIDTHS.aplusResult, align: 'center', formatter: ({ row }) => assetResultText(row, 'aplus') },
-  { field: 'video_result', title: '视频生成结果', width: TABLE_WIDTHS.videoResult, align: 'center', formatter: ({ row }) => assetResultText(row, 'video') },
+  { field: 'image_status', title: '图片状态', width: TABLE_WIDTHS.imageResult, align: 'center', slots: { default: 'imageStatus' } },
+  { field: 'aplus_status', title: 'A+状态', width: TABLE_WIDTHS.aplusResult, align: 'center', slots: { default: 'aplusStatus' } },
+  { field: 'video_status', title: '视频状态', width: TABLE_WIDTHS.videoResult, align: 'center', slots: { default: 'videoStatus' } },
   { field: 'action', title: '操作', width: TABLE_WIDTHS.action, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
 ]
 
@@ -1019,8 +1067,8 @@ watch(isProductMode, async () => {
             >
               <template #reference>
                 <el-image
-                  v-if="thumbnails[row.id]"
-                  :src="thumbnails[row.id]"
+                  v-if="productImageUrls(row)[0]"
+                  :src="productImageUrls(row)[0]"
                   fit="cover"
                   lazy
                   class="row-thumb"
@@ -1028,9 +1076,9 @@ watch(isProductMode, async () => {
                 <img v-else :src="noImageUrl" alt="无图" class="row-thumb row-thumb-empty" />
               </template>
               <div class="thumb-gallery" @click="openResults(row)">
-                <template v-if="resultThumbs[row.id]?.length">
+                <template v-if="productImageUrls(row).length">
                   <el-image
-                    v-for="(url, index) in resultThumbs[row.id]"
+                    v-for="(url, index) in productImageUrls(row)"
                     :key="index"
                     :src="url"
                     fit="cover"
@@ -1048,10 +1096,10 @@ watch(isProductMode, async () => {
           </div>
         </template>
         <template #status="{ row }">
-          <StatusTag :status="row.display_status || row.status" />
+          <StatusTag :status="displayedStatus(row)" />
         </template>
         <template #progress="{ row }">
-          <span :class="{ 'progress-done': (row.succeeded_count ?? 0) >= row.image_count }">
+          <span :class="{ 'progress-done': progressDone(row) }">
             {{ progressText(row) }}
           </span>
         </template>
@@ -1120,16 +1168,17 @@ watch(isProductMode, async () => {
             </div>
           </el-popover>
         </template>
-        <template #imageResult="{ row }">
-          <el-image
-            v-if="hasRequestedAsset(row, 'image') && thumbnails[row.id]"
-            :src="thumbnails[row.id]"
-            :preview-src-list="resultThumbs[row.id] ?? [thumbnails[row.id]]"
-            fit="cover"
-            preview-teleported
-            class="product-result-thumb"
-          />
-          <span v-else>{{ hasRequestedAsset(row, 'image') ? '待生成' : '—' }}</span>
+        <template #imageStatus="{ row }">
+          <StatusTag v-if="projectStatus(row, 'image')" :status="projectStatus(row, 'image')" />
+          <span v-else>—</span>
+        </template>
+        <template #aplusStatus="{ row }">
+          <StatusTag v-if="projectStatus(row, 'aplus')" :status="projectStatus(row, 'aplus')" />
+          <span v-else>—</span>
+        </template>
+        <template #videoStatus="{ row }">
+          <StatusTag v-if="projectStatus(row, 'video')" :status="projectStatus(row, 'video')" />
+          <span v-else>—</span>
         </template>
         <template #gen="{ row }">
           {{ firstGenerationText(row) }}
