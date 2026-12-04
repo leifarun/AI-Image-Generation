@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, ArrowRight, Picture } from '@element-plus/icons-vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { fetchTaskDetail, resolveTaskResultUrls, type AssetType } from '@/api/tasks'
+import { fetchTaskDetail, deleteTask, resolveTaskResultUrls, type AssetType } from '@/api/tasks'
+import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
 import { formatDateTime, formatDurationMs } from '@/utils/datetime'
@@ -15,32 +17,62 @@ const router = useRouter()
 const detail = ref<ProductDetail | null>(null)
 const loading = ref(false)
 const imageUrls = ref<Record<string, string>>({})
+const templates = ref<SopTemplateRow[]>([])
+const productPanelOpen = ref(false)
 
 const taskId = computed(() => String(route.params.id ?? ''))
 const requestedAssetTypes = computed<AssetType[]>(() => {
   const types = detail.value?.requested_asset_types
   return types?.length ? types : ['image']
 })
-const successfulImageResults = computed(() =>
-  (detail.value?.results ?? []).filter((item) => item.status === 'succeeded' && item.image_path)
-)
+const imageResults = computed(() => detail.value?.results ?? [])
 const failedImageCount = computed(
   () => (detail.value?.results ?? []).filter((item) => item.status === 'failed').length
 )
-const imageResultCards = computed(() =>
-  successfulImageResults.value.map((item, index) => ({
-    id: item.id,
-    index,
-    image: imageUrls.value[item.image_path ?? ''] ?? item.image_path ?? '',
-    model: formatDoubaoModelLabel(item.model ?? detail.value?.model),
-    referenceCount: item.reference_count
-  }))
+const imageOverviewItems = computed(() => {
+  if (!detail.value || !requestedAssetTypes.value.includes('image')) return []
+  const parentId = detail.value.template_id
+  const children = parentId
+    ? templates.value
+        .filter((item) => item.parent_id === parentId)
+        .sort((a, b) => a.sort_order - b.sort_order)
+    : []
+  const rows: Array<{ id: string | null; name: string }> = children.length
+    ? children.map((child) => ({ id: child.id, name: child.name }))
+    : Array.from({ length: Math.max(1, detail.value.image_count || 0) }, (_, index) => ({
+        id: null,
+        name: `图${index + 1}`
+      }))
+  const known = new Set(rows.map((row) => row.id).filter(Boolean))
+  for (const id of detail.value.subtemplate_ids ?? []) {
+    if (known.has(id)) continue
+    rows.push({ id, name: templates.value.find((item) => item.id === id)?.name ?? '子模板' })
+    known.add(id)
+  }
+  return rows.map((row, index) => {
+    const result =
+      imageResults.value.find((item) => row.id && item.subtemplate_id === row.id) ??
+      (!row.id ? imageResults.value[index] : undefined) ??
+      (imageResults.value[index] && !imageResults.value[index].subtemplate_id
+        ? imageResults.value[index]
+        : undefined)
+    const path = result?.status === 'succeeded' ? result.image_path : null
+    return {
+      key: row.id ?? `__image_${index + 1}`,
+      name: row.name,
+      url: path ? imageUrls.value[path] ?? path : ''
+    }
+  })
+})
+const imageOverviewUrls = computed(() =>
+  imageOverviewItems.value.map((item) => item.url).filter((url): url is string => Boolean(url))
 )
+const imageResultCount = computed(() => imageOverviewUrls.value.length)
 const assetCards = computed(() => [
   {
     type: 'image' as const,
     title: '图片区域',
-    count: successfulImageResults.value.length,
+    count: imageResultCount.value,
     requested: requestedAssetTypes.value.includes('image'),
     emptyText: '暂无图片生成结果'
   },
@@ -89,8 +121,12 @@ const averageGenerationTime = computed(() => {
 async function loadDetail() {
   loading.value = true
   try {
-    const result = await fetchTaskDetail(taskId.value)
+    const [result, activeTemplates] = await Promise.all([
+      fetchTaskDetail(taskId.value),
+      fetchActiveTemplates()
+    ])
     detail.value = result
+    templates.value = activeTemplates
     const paths = (result.results ?? [])
       .filter((item) => item.status === 'succeeded' && item.image_path)
       .map((item) => item.image_path as string)
@@ -101,6 +137,37 @@ async function loadDetail() {
   } finally {
     loading.value = false
   }
+}
+
+async function deleteProduct() {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除该产品（MSKU: ${detail.value.msku || detail.value.asin}）吗？删除后所有图片结果也将一并删除。`,
+      '确认删除产品？',
+      {
+        type: 'warning',
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
+        showClose: false
+      }
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteTask(detail.value.id)
+    ElMessage.success('已删除')
+    await router.replace('/products')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败')
+  }
+}
+
+function previewIndex(item: (typeof imageOverviewItems.value)[number]): number {
+  return item.url ? Math.max(0, imageOverviewUrls.value.indexOf(item.url)) : 0
 }
 
 function openGeneration(type: AssetType) {
@@ -144,12 +211,25 @@ onMounted(loadDetail)
           <div class="base-cell"><span>首次生成耗时</span><strong>{{ firstGenerationTime }}</strong></div>
           <div class="base-cell"><span>首次排队耗时</span><strong>{{ firstQueueTime }}</strong></div>
           <div class="base-cell"><span>平均生成时间</span><strong>{{ averageGenerationTime }}</strong></div>
+          <div class="base-cell">
+            <span>操作</span>
+            <strong><el-button link type="danger" size="small" @click="deleteProduct">删除</el-button></strong>
+          </div>
         </div>
       </el-card>
 
-      <el-card shadow="never" class="section-card">
-        <template #header><span class="section-title">竞品资料</span></template>
-        <div class="competitor-grid">
+      <el-card shadow="never" class="section-card competitor-card">
+        <template #header>
+          <div class="collapsible-head" @click="productPanelOpen = !productPanelOpen">
+            <el-icon class="collapse-icon">
+              <ArrowDown v-if="productPanelOpen" />
+              <ArrowRight v-else />
+            </el-icon>
+            <span class="section-title">竞品资料</span>
+            <span class="collapse-hint">&gt; 点击展开 / 收起</span>
+          </div>
+        </template>
+        <div v-show="productPanelOpen" class="competitor-grid">
           <div class="competitor-block">
             <span class="field-label">竞品品牌</span>
             <div class="field-value">{{ detail.brand_name || '—' }}</div>
@@ -208,22 +288,27 @@ onMounted(loadDetail)
           </div>
         </template>
 
-        <template v-if="section.type === 'image' && imageResultCards.length">
-          <div class="result-grid">
-            <article v-for="item in imageResultCards" :key="item.id" class="result-card">
+        <template v-if="section.type === 'image' && imageOverviewItems.length">
+          <div class="image-overview-grid">
+            <div v-for="item in imageOverviewItems" :key="item.key" class="image-overview-item">
               <el-image
-                :src="item.image"
-                :preview-src-list="imageResultCards.map((result) => result.image)"
-                :initial-index="item.index"
-                fit="cover"
+                v-if="item.url"
+                :src="item.url"
+                :preview-src-list="imageOverviewUrls"
+                :initial-index="previewIndex(item)"
+                :z-index="4000"
                 preview-teleported
+                fit="cover"
+                class="image-overview-thumb"
               />
-              <div class="result-meta">
-                <span>结果 {{ item.index + 1 }}</span>
-                <span>{{ item.model }}</span>
-                <span>参考图 {{ item.referenceCount }} 张</span>
+              <div v-else class="image-overview-thumb image-overview-empty">
+                <el-icon><Picture /></el-icon>
+                <span>无图</span>
               </div>
-            </article>
+              <div class="image-overview-meta">
+                <span class="image-overview-name" :title="item.name">{{ item.name }}</span>
+              </div>
+            </div>
           </div>
           <div v-if="failedImageCount" class="failed-summary">
             另有 {{ failedImageCount }} 个失败结果，可进入图片生成页重做。
@@ -269,6 +354,10 @@ onMounted(loadDetail)
 .section-card {
   margin-bottom: 10px;
   border-radius: 4px;
+
+  :deep(> .el-card__header) {
+    padding: 12px 16px;
+  }
 }
 
 .section-card + .section-card {
@@ -296,21 +385,37 @@ onMounted(loadDetail)
   gap: 8px;
 }
 
+.collapsible-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.collapse-icon,
+.collapse-hint {
+  color: #909399;
+  font-size: 11px;
+}
+
 .base-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  border-top: 1px solid #ebeef5;
-  border-left: 1px solid #ebeef5;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid #e6e8eb;
+  border-radius: 6px;
+  background: #e6e8eb;
 }
 
 .base-cell {
-  min-height: 62px;
-  padding: 9px 10px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  border-right: 1px solid #ebeef5;
-  border-bottom: 1px solid #ebeef5;
+  gap: 4px;
   background: #fff;
 
   span {
@@ -332,12 +437,12 @@ onMounted(loadDetail)
 .competitor-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .competitor-block {
   min-width: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid #ebeef5;
   border-radius: 4px;
   background: #fafbfc;
@@ -387,40 +492,64 @@ onMounted(loadDetail)
   }
 }
 
-.result-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 12px;
+.image-overview-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
 }
 
-.result-card {
-  overflow: hidden;
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-  background: #fff;
+.image-overview-item {
+  width: 160px;
+}
 
-  :deep(.el-image) {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1;
-    background: #f5f7fa;
+.image-overview-thumb {
+  display: flex;
+  width: 160px;
+  height: 160px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+
+.image-overview-empty {
+  flex-direction: column;
+  gap: 8px;
+  color: #b1b3b8;
+  font-size: 13px;
+
+  .el-icon {
+    font-size: 28px;
   }
 }
 
-.result-meta {
-  padding: 8px 10px;
+.image-overview-meta {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.image-overview-name {
+  width: 100%;
+  overflow: hidden;
   color: #606266;
   font-size: 11px;
-  line-height: 16px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .failed-summary {
   margin-top: 10px;
   color: #e6a23c;
   font-size: 12px;
+}
+
+.asset-section :deep(.el-empty) {
+  padding: 18px 0;
 }
 
 @media (max-width: 1100px) {

@@ -7,7 +7,6 @@ import { ArrowDown, ArrowRight, Download, Picture, Plus, Upload } from '@element
 import JSZip from 'jszip'
 import {
   createTask,
-  deleteTask,
   fetchTaskDetail,
   retryTaskImage,
   updateTaskProductData,
@@ -910,33 +909,6 @@ function assetTypesLabel(types: AssetType[] | undefined): string {
     .join(' / ')
 }
 
-async function handleDeleteTask() {
-  if (!detail.value) return
-  try {
-    await ElMessageBox.confirm(
-      `确定删除该任务（MSKU: ${detail.value.msku || detail.value.asin}）吗？删除后结果图片也将一并删除。`,
-      '确认删除任务？',
-      {
-        type: 'warning',
-        confirmButtonText: '确认删除',
-        cancelButtonText: '取消',
-        closeOnClickModal: false,
-        closeOnPressEscape: false,
-        showClose: false
-      }
-    )
-  } catch {
-    return
-  }
-  try {
-    await deleteTask(detail.value.id)
-    ElMessage.success('已删除')
-    await router.replace('/tasks')
-  } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : '删除失败')
-  }
-}
-
 async function submitCreate() {
   if (!createForm.asset_types.length) {
     ElMessage.warning('请至少选择一种生成内容')
@@ -1358,12 +1330,6 @@ onBeforeUnmount(() => {
         <div class="base-info-cell">
           <span class="bi-label">平均生成时间</span>
           <span class="bi-value">{{ firstAverageText(detail) }}</span>
-        </div>
-        <div class="base-info-cell">
-          <span class="bi-label">操作</span>
-          <span class="bi-value">
-            <el-button link type="danger" size="small" @click="handleDeleteTask">删除</el-button>
-          </span>
         </div>
       </div>
     </el-card>
