@@ -42,7 +42,7 @@ import { assemblePrompt } from '@/utils/prompt'
 import { productOverallStatus, productProgress, projectStatus } from '@/utils/projectStatus'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
 import {
-  DOUBAO_IMAGE_PRICES,
+  IMAGE_MODEL_PRICES,
   calcImageCost,
   estimateTaskCost,
   formatCostRange,
@@ -295,9 +295,9 @@ const marketplaceOptions = computed(() =>
 )
 
 const modelOptions = computed(() =>
-  DOUBAO_IMAGE_PRICES.map((item) => ({
+  IMAGE_MODEL_PRICES.map((item) => ({
     value: item.modelId,
-    label: `Doubao-${item.label.replace(/^Seedream /, 'Seedream-')}`
+    label: item.label
   }))
 )
 

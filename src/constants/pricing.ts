@@ -7,6 +7,10 @@
 export interface DoubaoImagePrice {
   modelId: string
   label: string
+  /** 模型供应商 */
+  provider: 'doubao' | '4sapi'
+  /** input_output：输入图+输出图计费；per_call：每次固定价格 */
+  billingMode: 'input_output' | 'per_call'
   /** 单张输出图价格 */
   outputPrice: number
   /** 单张输入参考图价格（0 表示免费） */
@@ -15,10 +19,12 @@ export interface DoubaoImagePrice {
   inputFirstFree: boolean
 }
 
-export const DOUBAO_IMAGE_PRICES: DoubaoImagePrice[] = [
+export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
   {
     modelId: 'doubao-seedream-5-5-261028',
     label: 'Seedream 5.5',
+    provider: 'doubao',
+    billingMode: 'input_output',
     outputPrice: 0.13,
     inputPrice: 0.05,
     inputFirstFree: false
@@ -26,6 +32,8 @@ export const DOUBAO_IMAGE_PRICES: DoubaoImagePrice[] = [
   {
     modelId: 'doubao-seedream-5-0-pro-260628',
     label: 'Seedream 5.0 Pro',
+    provider: 'doubao',
+    billingMode: 'input_output',
     outputPrice: 0.3,
     inputPrice: 0.02,
     inputFirstFree: true
@@ -33,11 +41,35 @@ export const DOUBAO_IMAGE_PRICES: DoubaoImagePrice[] = [
   {
     modelId: 'doubao-seedream-5-0-flash-260915',
     label: 'Seedream 5.0 Flash',
+    provider: 'doubao',
+    billingMode: 'input_output',
     outputPrice: 0.12,
     inputPrice: 0,
     inputFirstFree: false
+  },
+  {
+    modelId: 'gpt-image-2.6-flare-c',
+    label: 'GPT Image 2.6 Flare',
+    provider: '4sapi',
+    billingMode: 'per_call',
+    outputPrice: 0.16,
+    inputPrice: 0,
+    inputFirstFree: true
+  },
+  {
+    modelId: 'gpt-image-2.6-sunburst-c',
+    label: 'GPT Image 2.6 Sunburst',
+    provider: '4sapi',
+    billingMode: 'per_call',
+    outputPrice: 0.2,
+    inputPrice: 0,
+    inputFirstFree: true
   }
 ]
+
+export const DOUBAO_IMAGE_PRICES = IMAGE_MODEL_PRICES.filter(
+  (item) => item.provider === 'doubao'
+)
 
 export const FALLBACK_DOUBAO_MODEL_ID = 'doubao-seedream-5-5-261028'
 
@@ -47,23 +79,28 @@ export const MAX_REFERENCE_IMAGES = 9
 /** 按模型 ID 查找单价；未知模型回退到 Seedream 5.5 */
 export function getDoubaoImagePrice(modelId: string | null | undefined): DoubaoImagePrice {
   const id = (modelId ?? '').trim()
-  const exact = DOUBAO_IMAGE_PRICES.find((item) => item.modelId === id)
+  const exact = IMAGE_MODEL_PRICES.find((item) => item.modelId === id)
   if (exact) return exact
 
-  const byPrefix = DOUBAO_IMAGE_PRICES.find((item) => id.startsWith(item.modelId.replace(/-\d{4,}$/, '')))
-  return byPrefix ?? DOUBAO_IMAGE_PRICES[0]
+  const byPrefix = IMAGE_MODEL_PRICES.find((item) => id.startsWith(item.modelId.replace(/-\d{4,}$/, '')))
+  return byPrefix ?? IMAGE_MODEL_PRICES[0]
 }
 
 /** 将模型 ID 转成界面标签；未知模型保留原始 ID，避免误标成其他模型。 */
 export function formatDoubaoModelLabel(modelId: string | null | undefined): string {
   const id = (modelId ?? '').trim()
   if (!id) return '—'
-  const exact = DOUBAO_IMAGE_PRICES.find((item) => item.modelId === id)
+  const exact = IMAGE_MODEL_PRICES.find((item) => item.modelId === id)
   return exact?.label ?? id
+}
+
+export function getImageModelProviderLabel(price: DoubaoImagePrice): string {
+  return price.provider === 'doubao' ? '豆包' : '4SAPI'
 }
 
 /** 单张参考图输入成本（考虑首张免费规则） */
 export function calcReferenceInputCost(price: DoubaoImagePrice, referenceCount: number): number {
+  if (price.billingMode === 'per_call') return 0
   const count = Math.max(0, Math.min(referenceCount, MAX_REFERENCE_IMAGES))
   if (count <= 0 || price.inputPrice <= 0) return 0
   const billable = price.inputFirstFree ? count - 1 : count
@@ -87,6 +124,15 @@ export function estimateTaskCost(
   const price = getDoubaoImagePrice(modelId)
   const count = Math.max(0, imageCount)
   const referenceMax = Math.min(referenceCount || MAX_REFERENCE_IMAGES, MAX_REFERENCE_IMAGES)
+  if (price.billingMode === 'per_call') {
+    const total = roundMoney(price.outputPrice * count)
+    return {
+      perImageMin: roundMoney(price.outputPrice),
+      perImageMax: roundMoney(price.outputPrice),
+      totalMin: total,
+      totalMax: total
+    }
+  }
   const referencePixels = 1600 * 1600
   const outputPixels = Math.max(0, outputWidth) * Math.max(0, outputHeight)
   const sizeFactor = outputPixels > 0
@@ -118,6 +164,7 @@ export function calcImageCost(
   referenceCount = 0
 ): number {
   const price = getDoubaoImagePrice(model)
+  if (price.billingMode === 'per_call') return roundMoney(price.outputPrice)
   return roundMoney(price.outputPrice + calcReferenceInputCost(price, referenceCount))
 }
 

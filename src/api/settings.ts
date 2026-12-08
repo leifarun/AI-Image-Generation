@@ -110,7 +110,7 @@ export async function fetchSystemSettings(): Promise<SystemSettings> {
   }
 }
 
-/** 读取当前默认豆包模型（运营提交任务前估算费用时也需要） */
+/** 读取当前默认图片模型（运营提交任务前估算费用时也需要） */
 export async function fetchDefaultDoubaoModel(): Promise<string> {
   const supabase = requireSupabase()
 

@@ -13,7 +13,7 @@
 ## 技术约束
 
 - Vite 7（不是 8），Vue 3 + TypeScript strict，Element Plus + vxe-table 4.x，Pinia，Supabase，Hash 路由。
-- 前端只允许放 Supabase Publishable(anon) 公开键；`service_role`、豆包 `ARK_API_KEY` 只放 Supabase Secrets，禁止入前端。
+- 前端只允许放 Supabase Publishable(anon) 公开键；`service_role`、豆包 `ARK_API_KEY`、4SAPI `FOURS_API_KEY` 只放 Supabase Secrets，禁止入前端。
 - `.env` 不入库；生产公开键放 `.env.production`。
 - 多图任务必须逐张生成、单次 Edge Function 只做一张，避免超过 150 秒上限。
 

@@ -12,6 +12,13 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ARK_API_KEY = Deno.env.get('ARK_API_KEY') || ''
 const ARK_BASE_URL = Deno.env.get('ARK_BASE_URL') || 'https://ark.cn-beijing.volces.com/api/v3'
+const FOURS_API_KEY = Deno.env.get('FOURS_API_KEY') || Deno.env.get('RELAY_API_KEY') || ''
+const FOURS_API_BASE_URL = Deno.env.get('FOURS_API_BASE_URL') || 'https://4sapi.com'
+
+const FOURS_API_IMAGE_MODELS = new Set([
+  'gpt-image-2.6-flare-c',
+  'gpt-image-2.6-sunburst-c'
+])
 
 const FALLBACK_DOUBAO_MODEL = Deno.env.get('DOUBAO_MODEL') || 'doubao-seedream-5-5-261028'
 // 平台单次后台任务硬上限约 150 秒；模型请求提前 40 秒结束，
@@ -30,6 +37,7 @@ console.log('[诊断] SUPABASE_URL 存在:', !!Deno.env.get('SUPABASE_URL'))
 console.log('[诊断] SERVICE_ROLE_KEY 存在:', !!Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
 console.log('[诊断] ANON_KEY 存在:', !!Deno.env.get('SUPABASE_ANON_KEY'))
 console.log('[诊断] ARK_API_KEY 存在:', !!ARK_API_KEY)
+console.log('[诊断] FOURS_API_KEY 存在:', !!FOURS_API_KEY)
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
@@ -528,13 +536,22 @@ async function handleTask(taskId: string): Promise<void> {
       runtimeSettings.referenceMaxTotalBytes,
       runtimeSettings.referenceImageLimit
     )
-    const generatedImage = await callDoubao(
-      prompt,
-      referenceImages,
-      generationModel,
-      runtimeSettings.timeoutMs,
-      `${runtimeSettings.outputWidth}x${runtimeSettings.outputHeight}`
-    )
+    const outputSize = `${runtimeSettings.outputWidth}x${runtimeSettings.outputHeight}`
+    const generatedImage = isFoursApiImageModel(generationModel)
+      ? await callFoursApiImage(
+        prompt,
+        referenceImages,
+        generationModel,
+        runtimeSettings.timeoutMs,
+        outputSize
+      )
+      : await callDoubao(
+        prompt,
+        referenceImages,
+        generationModel,
+        runtimeSettings.timeoutMs,
+        outputSize
+      )
     console.log(`[task ${taskId}] 第 ${index + 1} 张豆包返回成功，模型=${generationModel}`)
     let savedPath: string
     if (generatedImage.b64) {
@@ -766,6 +783,9 @@ function calculateGenerationCost(
   outputWidth: number,
   outputHeight: number
 ): number {
+  if (isFoursApiImageModel(model)) {
+    return roundCost(model === 'gpt-image-2.6-sunburst-c' ? 0.2 : 0.16)
+  }
   const prices = getModelPricing(model)
   const count = Math.max(0, Math.min(referenceCount, 9))
   const billableReferences = prices.inputFirstFree
@@ -1083,6 +1103,115 @@ async function callDoubao(
     if (!b64 && !url) {
       throw new Error('豆包 API 未返回图片链接')
     }
+    return { b64, url }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      throw new Error(`请求超时（${timeoutMs}ms）`)
+    }
+    throw e
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+function isFoursApiImageModel(model: string): boolean {
+  return FOURS_API_IMAGE_MODELS.has(model)
+}
+
+function foursApiEndpoint(path: string): string {
+  const base = FOURS_API_BASE_URL.replace(/\/+$/, '').replace(/\/v1$/, '')
+  return `${base}/v1${path}`
+}
+
+function dataUrlToBlob(dataUrl: string, index: number): { blob: Blob; filename: string } {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/)
+  if (!match) throw new Error(`第 ${index + 1} 张参考图格式无效`)
+  const mimeType = match[1] || 'image/jpeg'
+  const binary = atob(match[2])
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  const extension = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg'
+  return {
+    blob: new Blob([bytes], { type: mimeType }),
+    filename: `reference-${String(index + 1).padStart(2, '0')}.${extension}`
+  }
+}
+
+async function callFoursApiImage(
+  prompt: string,
+  referenceImages: string[] | null,
+  model: string,
+  timeoutMs: number,
+  outputSize: string
+): Promise<{ b64: string | null; url: string | null }> {
+  if (!FOURS_API_KEY) {
+    throw new Error('未配置 FOURS_API_KEY，无法调用 4SAPI 图片模型')
+  }
+
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error(`请求超时（${timeoutMs}ms）`))
+    }, timeoutMs)
+  })
+
+  try {
+    let resp: Response
+    if (referenceImages?.length) {
+      const form = new FormData()
+      form.append('model', model)
+      form.append('prompt', prompt)
+      form.append('size', outputSize)
+      form.append('n', '1')
+      referenceImages.forEach((image, index) => {
+        const file = dataUrlToBlob(image, index)
+        form.append('image[]', file.blob, file.filename)
+      })
+      resp = await Promise.race([
+        fetch(foursApiEndpoint('/images/edits'), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${FOURS_API_KEY}` },
+          body: form,
+          signal: controller.signal
+        }),
+        timeoutPromise
+      ])
+    } else {
+      resp = await Promise.race([
+        fetch(foursApiEndpoint('/images/generations'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${FOURS_API_KEY}`
+          },
+          body: JSON.stringify({
+            model,
+            prompt,
+            size: outputSize,
+            n: 1
+          }),
+          signal: controller.signal
+        }),
+        timeoutPromise
+      ])
+    }
+
+    if (!resp.ok) {
+      const errText = await Promise.race([resp.text(), timeoutPromise])
+      throw new Error(`4SAPI ${resp.status}: ${errText.slice(0, 300)}`)
+    }
+
+    const json = await Promise.race([resp.json(), timeoutPromise])
+    const generated = json?.data?.[0]
+    const b64 =
+      typeof generated?.b64_json === 'string' ? generated.b64_json :
+      typeof generated?.base64 === 'string' ? generated.base64 : null
+    const url =
+      typeof generated?.url === 'string' ? generated.url :
+      typeof json?.url === 'string' ? json.url : null
+    if (!b64 && !url) throw new Error('4SAPI 未返回图片')
     return { b64, url }
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {

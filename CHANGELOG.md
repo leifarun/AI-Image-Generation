@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.1.172] - 2026-12-08
+
+### 新增
+
+- 接入 4SAPI 的 `gpt-image-2.6-flare-c` 和 `gpt-image-2.6-sunburst-c` 图片模型。
+- 两款模型纳入统一模型下拉，并标记为 4SAPI、按次计费。
+- 预计成本和实际成本按固定单次价格计算：Flare `¥0.16/次`，Sunburst `¥0.20/次`。
+- Edge Function 增加 4SAPI 图片适配器：无参考图时调用 `/v1/images/generations`，有参考图时调用 `/v1/images/edits` 并提交多图文件。
+
+### 配置
+
+- 新增服务端 Secrets：`FOURS_API_KEY`、`FOURS_API_BASE_URL`。
+- 4SAPI Key 仅存储在 Supabase Secrets，不进入前端或数据库。
+
 ## [0.1.171] - 2026-12-08
 
 ### 变更

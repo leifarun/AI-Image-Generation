@@ -8,16 +8,19 @@ import {
   type SystemSettings
 } from '@/api/settings'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
-import { DOUBAO_IMAGE_PRICES } from '@/constants/pricing'
+import {
+  IMAGE_MODEL_PRICES,
+  getImageModelProviderLabel
+} from '@/constants/pricing'
 
 const loading = ref(false)
 const saving = ref(false)
 const form = reactive<SystemSettings>({ ...DEFAULT_SYSTEM_SETTINGS })
 
 const modelOptions = computed(() =>
-  DOUBAO_IMAGE_PRICES.map((item) => ({
+  IMAGE_MODEL_PRICES.map((item) => ({
     value: item.modelId,
-    label: `Doubao-${item.label.replace(/^Seedream /, 'Seedream-')}`
+    label: item.label
   }))
 )
 
@@ -39,7 +42,7 @@ async function load() {
 
 async function handleSave() {
   if (!form.default_doubao_model.trim()) {
-    ElMessage.warning('请填写豆包模型 ID')
+    ElMessage.warning('请选择图片模型')
     return
   }
 
@@ -72,7 +75,7 @@ onMounted(load)
 
         <el-form-item label="同时生成任务数上限">
           <el-input-number v-model="form.max_concurrent_tasks" :min="1" :max="10" />
-          <span class="form-tip">建议先保持 2，确认豆包账号限流后再调高</span>
+          <span class="form-tip">建议先保持 2，确认模型供应商限流后再调高</span>
         </el-form-item>
 
         <el-form-item label="自动删除数据时间" class="form-span-2">
@@ -86,14 +89,13 @@ onMounted(load)
           </div>
         </el-form-item>
 
-        <el-form-item label="默认豆包图片模型" class="form-span-2">
+        <el-form-item label="默认图片模型" class="form-span-2">
           <el-select
             v-model="form.default_doubao_model"
             filterable
-            allow-create
             default-first-option
             class="model-select"
-            placeholder="选择或粘贴火山方舟模型 ID"
+            placeholder="选择图片生成模型"
           >
             <el-option
               v-for="item in modelOptions"
@@ -103,28 +105,38 @@ onMounted(load)
             />
           </el-select>
           <div class="field-help">
-            填写火山方舟模型广场显示的完整模型 ID。任务处理器会自动读取这里的值，保存后无需重新部署云端函数。
+            支持豆包和 4SAPI 图片模型。任务提交时会保存模型快照，保存后无需重新部署云端函数。
           </div>
           <div class="model-pricing">
             <div class="model-pricing-title">站内可选模型收费标准（元/张）</div>
             <div class="price-row price-head">
               <span>模型名称</span>
-              <span>输入图单价</span>
-              <span>输出图单价</span>
+              <span>供应商</span>
+              <span>计费方式</span>
+              <span>价格</span>
               <span>说明</span>
             </div>
             <div
-              v-for="item in DOUBAO_IMAGE_PRICES"
+              v-for="item in IMAGE_MODEL_PRICES"
               :key="item.modelId"
               class="price-row"
             >
               <span>{{ item.label }}</span>
-              <span>{{ item.inputPrice > 0 ? item.inputPrice.toFixed(2) : '免费' }}</span>
-              <span>{{ item.outputPrice.toFixed(2) }}</span>
-              <span>{{ item.inputFirstFree ? '首张输入图免费' : '' }}</span>
+              <span>{{ getImageModelProviderLabel(item) }}</span>
+              <span>{{ item.billingMode === 'per_call' ? '按次' : '输入+输出' }}</span>
+              <span>
+                {{ item.billingMode === 'per_call'
+                  ? `¥${item.outputPrice.toFixed(2)}/次`
+                  : `输入 ¥${item.inputPrice.toFixed(2)} / 输出 ¥${item.outputPrice.toFixed(2)}` }}
+              </span>
+              <span>
+                {{ item.billingMode === 'per_call'
+                  ? '固定单次价格'
+                  : item.inputFirstFree ? '首张输入图免费' : '' }}
+              </span>
             </div>
             <div class="pricing-note">
-              输出单价按 1600×1600 档位列出；更改分辨率后，预计费用按面积比例估算，实际以火山方舟账单为准。
+              豆包按输入图和输出图计费；4SAPI 模型按次计费。实际金额以对应平台账单为准。
             </div>
           </div>
         </el-form-item>
@@ -186,7 +198,7 @@ onMounted(load)
           <span class="form-tip">MB。压缩并转换 Base64 前的总大小。</span>
         </el-form-item>
 
-        <el-form-item label="发送给豆包的参考图数量">
+        <el-form-item label="发送给模型的参考图数量">
           <el-input-number
             v-model="form.reference_image_limit"
             :min="1"
@@ -288,7 +300,7 @@ onMounted(load)
 
 .price-row {
   display: grid;
-  grid-template-columns: 1.4fr 0.9fr 0.9fr 1.2fr;
+  grid-template-columns: 1.25fr 0.7fr 0.8fr 1.2fr 1.1fr;
   gap: 8px;
   padding: 7px 12px;
   font-size: 13px;
