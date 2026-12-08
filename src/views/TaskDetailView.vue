@@ -26,6 +26,7 @@ import {
 } from '@/api/sop'
 import {
   fetchDefaultDoubaoModel,
+  fetchMaxCompetitorImages,
   fetchOutputResolution,
   fetchReferenceImageLimit,
   fetchSupportedMarketplaces
@@ -136,6 +137,7 @@ const templates = ref<SopTemplateRow[]>([])
 const detail = ref<Awaited<ReturnType<typeof fetchTaskDetail>> | null>(null)
 const resultUrls = ref<Record<string, string>>({})
 const referenceImageLimit = ref(MAX_REFERENCE_IMAGES)
+const maxCompetitorImages = ref(9)
 const outputWidth = ref(1600)
 const outputHeight = ref(1600)
 const supportedMarketplaces = ref<string[]>([])
@@ -481,16 +483,20 @@ async function initializeCreate() {
   const results = await Promise.allSettled([
     fetchDefaultDoubaoModel(),
     fetchSupportedMarketplaces(),
+    fetchMaxCompetitorImages(),
     fetchReferenceImageLimit(),
     fetchOutputResolution()
   ])
-  const [model, marketplaces, refLimit, resolution] = results
+  const [model, marketplaces, competitorLimit, refLimit, resolution] = results
   if (model.status === 'fulfilled') createForm.model = model.value
   if (marketplaces.status === 'fulfilled') {
     supportedMarketplaces.value = marketplaces.value
     if (supportedMarketplaces.value.length && !supportedMarketplaces.value.includes(createForm.marketplace)) {
       createForm.marketplace = supportedMarketplaces.value[0]
     }
+  }
+  if (competitorLimit.status === 'fulfilled') {
+    maxCompetitorImages.value = competitorLimit.value
   }
   if (refLimit.status === 'fulfilled') referenceImageLimit.value = refLimit.value
   if (resolution.status === 'fulfilled') {
@@ -962,8 +968,8 @@ async function submitCreate() {
     return
   }
   const product = productPayload()
-  if (product.product_images.length > MAX_REFERENCE_IMAGES) {
-    ElMessage.warning(`竞品图片最多 ${MAX_REFERENCE_IMAGES} 张`)
+  if (product.product_images.length > maxCompetitorImages.value) {
+    ElMessage.warning(`竞品图片最多 ${maxCompetitorImages.value} 张`)
     return
   }
 
@@ -1035,8 +1041,8 @@ async function saveAll() {
     return
   }
   const product = detailUpdatePayload()
-  if (product.product_images.length > MAX_REFERENCE_IMAGES) {
-    ElMessage.warning(`竞品图片最多 ${MAX_REFERENCE_IMAGES} 张`)
+  if (product.product_images.length > maxCompetitorImages.value) {
+    ElMessage.warning(`竞品图片最多 ${maxCompetitorImages.value} 张`)
     return
   }
 
@@ -1083,9 +1089,9 @@ async function handleFiles(event: Event) {
       .split('\n')
       .map((item) => item.trim())
       .filter(Boolean)
-    const remaining = MAX_REFERENCE_IMAGES - existing.length
+    const remaining = maxCompetitorImages.value - existing.length
     if (remaining <= 0) {
-      ElMessage.warning(`竞品图片最多 ${MAX_REFERENCE_IMAGES} 张`)
+      ElMessage.warning(`竞品图片最多 ${maxCompetitorImages.value} 张`)
       return
     }
     const accepted = files.slice(0, remaining)
@@ -1094,7 +1100,7 @@ async function handleFiles(event: Event) {
     productForm.product_images_text = [...existing, ...urls].join('\n')
     ElMessage.success(`已上传 ${urls.length} 张图片`)
     if (files.length > accepted.length) {
-      ElMessage.warning(`超过 ${MAX_REFERENCE_IMAGES} 张的部分未上传`)
+      ElMessage.warning(`超过 ${maxCompetitorImages.value} 张的部分未上传`)
     }
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '上传失败')
@@ -1492,16 +1498,16 @@ onBeforeUnmount(() => {
               </el-form-item>
             </el-col>
             <el-col :xs="24" :md="12">
-              <el-form-item :label="`竞品图片 URL（最多 ${MAX_REFERENCE_IMAGES} 张，每行一个）`">
+              <el-form-item :label="`竞品图片 URL（最多 ${maxCompetitorImages} 张，每行一个）`">
                 <el-input
                   v-model="productForm.product_images_text"
                   type="textarea"
                   :rows="6"
-                  :placeholder="`每行一个图片 URL，最多 ${MAX_REFERENCE_IMAGES} 张`"
+                  :placeholder="`每行一个图片 URL，最多 ${maxCompetitorImages} 张`"
                 />
                 <div class="image-action-row">
-                  <span class="limit-hint" :class="{ danger: manualImageCount > MAX_REFERENCE_IMAGES }">
-                    已填写 {{ manualImageCount }} / {{ MAX_REFERENCE_IMAGES }} 张
+                  <span class="limit-hint" :class="{ danger: manualImageCount > maxCompetitorImages }">
+                    已填写 {{ manualImageCount }} / {{ maxCompetitorImages }} 张
                   </span>
                   <el-button
                     size="small"
@@ -1538,16 +1544,16 @@ onBeforeUnmount(() => {
               </el-form-item>
             </div>
             <div class="product-col">
-              <el-form-item :label="`竞品图片 URL（最多 ${MAX_REFERENCE_IMAGES} 张，每行一个）`">
+              <el-form-item :label="`竞品图片 URL（最多 ${maxCompetitorImages} 张，每行一个）`">
                 <el-input
                   v-model="productForm.product_images_text"
                   type="textarea"
                   :rows="6"
-                  :placeholder="`每行一个图片 URL，最多 ${MAX_REFERENCE_IMAGES} 张`"
+                  :placeholder="`每行一个图片 URL，最多 ${maxCompetitorImages} 张`"
                 />
                 <div class="image-action-row">
-                  <span class="limit-hint" :class="{ danger: manualImageCount > MAX_REFERENCE_IMAGES }">
-                    已填写 {{ manualImageCount }} / {{ MAX_REFERENCE_IMAGES }} 张
+                  <span class="limit-hint" :class="{ danger: manualImageCount > maxCompetitorImages }">
+                    已填写 {{ manualImageCount }} / {{ maxCompetitorImages }} 张
                   </span>
                   <el-button
                     v-if="productEditable"

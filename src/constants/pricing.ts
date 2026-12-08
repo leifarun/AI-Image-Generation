@@ -73,8 +73,8 @@ export const DOUBAO_IMAGE_PRICES = IMAGE_MODEL_PRICES.filter(
 
 export const FALLBACK_DOUBAO_MODEL_ID = 'doubao-seedream-5-5-261028'
 
-/** 任务处理器每次最多附带 9 张参考图 */
-export const MAX_REFERENCE_IMAGES = 9
+/** Seedream 5.5 / 5.0 系列单次最多附带 10 张参考图 */
+export const MAX_REFERENCE_IMAGES = 10
 
 /** 按模型 ID 查找单价；未知模型回退到 Seedream 5.5 */
 export function getDoubaoImagePrice(modelId: string | null | undefined): DoubaoImagePrice {

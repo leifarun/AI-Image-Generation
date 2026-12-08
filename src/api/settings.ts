@@ -12,6 +12,7 @@ export interface SystemSettings {
   reference_max_edge: number
   reference_jpeg_quality: number
   reference_max_total_mb: number
+  max_competitor_images: number
   reference_image_limit: number
   auto_delete_days: number
 }
@@ -27,7 +28,8 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   reference_max_edge: 800,
   reference_jpeg_quality: 88,
   reference_max_total_mb: 8,
-  reference_image_limit: 9,
+  max_competitor_images: 9,
+  reference_image_limit: 10,
   auto_delete_days: 30
 }
 
@@ -95,10 +97,16 @@ export async function fetchSystemSettings(): Promise<SystemSettings> {
       32,
       DEFAULT_SYSTEM_SETTINGS.reference_max_total_mb
     ),
+    max_competitor_images: toNumberInRange(
+      values.max_competitor_images,
+      1,
+      10,
+      DEFAULT_SYSTEM_SETTINGS.max_competitor_images
+    ),
     reference_image_limit: toNumberInRange(
       values.reference_image_limit,
       1,
-      9,
+      10,
       DEFAULT_SYSTEM_SETTINGS.reference_image_limit
     ),
     auto_delete_days: toNumberInRange(
@@ -147,8 +155,21 @@ export async function fetchReferenceImageLimit(): Promise<number> {
   return toNumberInRange(
     data,
     1,
-    9,
+    10,
     DEFAULT_SYSTEM_SETTINGS.reference_image_limit
+  )
+}
+
+/** 读取自动抓取和人工维护竞品图片时的数量上限 */
+export async function fetchMaxCompetitorImages(): Promise<number> {
+  const supabase = requireSupabase()
+  const { data, error } = await supabase.rpc('get_max_competitor_images')
+  if (error) return DEFAULT_SYSTEM_SETTINGS.max_competitor_images
+  return toNumberInRange(
+    data,
+    1,
+    10,
+    DEFAULT_SYSTEM_SETTINGS.max_competitor_images
   )
 }
 
@@ -196,6 +217,7 @@ export async function saveSystemSettings(settings: SystemSettings): Promise<void
     ['reference_max_edge', settings.reference_max_edge],
     ['reference_jpeg_quality', settings.reference_jpeg_quality],
     ['reference_max_total_mb', settings.reference_max_total_mb],
+    ['max_competitor_images', settings.max_competitor_images],
     ['reference_image_limit', settings.reference_image_limit],
     ['auto_delete_days', settings.auto_delete_days]
   ]

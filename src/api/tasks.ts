@@ -1,6 +1,8 @@
 import { requireSupabase } from '@/api/supabase'
-import { fetchDefaultDoubaoModel } from '@/api/settings'
-import { MAX_REFERENCE_IMAGES } from '@/constants/pricing'
+import {
+  fetchDefaultDoubaoModel,
+  fetchMaxCompetitorImages
+} from '@/api/settings'
 
 export type AssetType = 'image' | 'aplus' | 'video'
 
@@ -180,8 +182,9 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
   const brandName = input.brand_name?.trim() ?? ''
   const productBullets = (input.product_bullets ?? []).map((item) => item.trim()).filter(Boolean)
   const productImages = (input.product_images ?? []).map((item) => item.trim()).filter(Boolean)
-  if (productImages.length > MAX_REFERENCE_IMAGES) {
-    throw new Error(`竞品图片最多 ${MAX_REFERENCE_IMAGES} 张`)
+  const maxCompetitorImages = await fetchMaxCompetitorImages()
+  if (productImages.length > maxCompetitorImages) {
+    throw new Error(`竞品图片最多 ${maxCompetitorImages} 张`)
   }
   const hasManualProductData = Boolean(
     productTitle || brandName || productBullets.length || productImages.length
@@ -321,8 +324,9 @@ export async function updateTaskProductData(
   const brandName = data.brand_name.trim()
   const productBullets = data.product_bullets.map((item) => item.trim()).filter(Boolean)
   const productImages = data.product_images.map((item) => item.trim()).filter(Boolean)
-  if (productImages.length > MAX_REFERENCE_IMAGES) {
-    throw new Error(`竞品图片最多 ${MAX_REFERENCE_IMAGES} 张`)
+  const maxCompetitorImages = await fetchMaxCompetitorImages()
+  if (productImages.length > maxCompetitorImages) {
+    throw new Error(`竞品图片最多 ${maxCompetitorImages} 张`)
   }
   const hasManualData = Boolean(
     productTitle || brandName || productBullets.length || productImages.length

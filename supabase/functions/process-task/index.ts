@@ -73,6 +73,7 @@ interface RuntimeSettings {
   referenceMaxEdge: number
   referenceJpegQuality: number
   referenceMaxTotalBytes: number
+  maxCompetitorImages: number
   referenceImageLimit: number
 }
 
@@ -361,7 +362,11 @@ async function handleTask(taskId: string): Promise<void> {
   if (!hasProductData) {
     console.log(`[task ${taskId}] 开始抓取亚马逊 ${t.marketplace}/${t.asin}`)
     try {
-      const fetched = await fetchAmazonListing(t.asin, t.marketplace)
+      const fetched = await fetchAmazonListing(
+        t.asin,
+        t.marketplace,
+        runtimeSettings.maxCompetitorImages
+      )
       productTitle = fetched.title
       productBrand = fetched.brand
       productBullets = fetched.bullets
@@ -709,6 +714,7 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     'reference_max_edge',
     'reference_jpeg_quality',
     'reference_max_total_mb',
+    'max_competitor_images',
     'reference_image_limit'
   ]
   const { data, error } = await supabase
@@ -757,8 +763,11 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     32,
     REFERENCE_IMAGE_MAX_TOTAL_BYTES / 1024 / 1024
   )
+  const maxCompetitorImages = Math.round(
+    numberInRange(values.max_competitor_images, 1, 10, 9)
+  )
   const referenceImageLimit = Math.round(
-    numberInRange(values.reference_image_limit, 1, 9, 9)
+    numberInRange(values.reference_image_limit, 1, 10, 10)
   )
 
   return {
@@ -771,6 +780,7 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     referenceMaxEdge,
     referenceJpegQuality,
     referenceMaxTotalBytes: referenceMaxTotalMb * 1024 * 1024,
+    maxCompetitorImages,
     referenceImageLimit
   }
 }
@@ -790,7 +800,7 @@ function calculateGenerationCost(
     return roundCost(model === 'gpt-image-2.6-sunburst-c' ? 0.2 : 0.16)
   }
   const prices = getModelPricing(model)
-  const count = Math.max(0, Math.min(referenceCount, 9))
+  const count = Math.max(0, Math.min(referenceCount, 10))
   const billableReferences = prices.inputFirstFree
     ? Math.max(0, count - 1)
     : count
@@ -895,7 +905,8 @@ function assemblePrompt(
 // ---------- 抓取亚马逊资料（自动优先，失败抛错转兜底） ----------
 async function fetchAmazonListing(
   asin: string,
-  marketplace: string
+  marketplace: string,
+  maxCompetitorImages: number
 ): Promise<{ title: string; brand: string; bullets: string[]; images: string[] }> {
   const domain = marketplaceToDomain(marketplace)
   // 多候选 URL：PC 主图页 / gp/product / 移动版，任一成功即可
@@ -909,7 +920,7 @@ async function fetchAmazonListing(
   for (const url of urls) {
     try {
       const html = await fetchAmazonHtml(url)
-      const parsed = parseAmazonHtml(html)
+      const parsed = parseAmazonHtml(html, maxCompetitorImages)
       if (parsed.title) {
         console.log(`[抓取] 成功 ${url}，品牌=${parsed.brand || '未识别'}，标题 ${parsed.title.length} 字，五点 ${parsed.bullets.length} 条，图片 ${parsed.images.length} 张`)
         return parsed
@@ -955,7 +966,10 @@ async function fetchAmazonHtml(url: string): Promise<string> {
 }
 
 // 从 HTML 解析品牌 / 标题 / 五点 / 图片
-function parseAmazonHtml(html: string): { title: string; brand: string; bullets: string[]; images: string[] } {
+function parseAmazonHtml(
+  html: string,
+  maxCompetitorImages: number
+): { title: string; brand: string; bullets: string[]; images: string[] } {
   // 标题：优先 #productTitle
   let title = ''
   const titleMatch = html.match(/id="productTitle"[^>]*>([\s\S]*?)<\/span>/)
@@ -1018,8 +1032,13 @@ function parseAmazonHtml(html: string): { title: string; brand: string; bullets:
     }
   }
 
-  // 无论前台有多少张，最多只取前 9 张；不足 9 张则保留全部
-  return { title, brand, bullets: bullets.slice(0, 5), images: images.slice(0, 9) }
+  // 按运行配置保存竞品图；纠正图不占用竞品图来源名额。
+  return {
+    title,
+    brand,
+    bullets: bullets.slice(0, 5),
+    images: images.slice(0, maxCompetitorImages)
+  }
 }
 
 function cleanBrandText(value: string): string {
@@ -1268,7 +1287,7 @@ async function prepareReferenceImages(
       const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0]
       if (!contentType.startsWith('image/')) throw new Error('参考图类型无效')
       // Edge Function 的 CPU 时间限制很低。亚马逊参考图本身已是 JPEG，
-      // 直接使用原图 Base64 可避免 9 张图解码/重编码导致 CPU Time exceeded。
+      // 直接使用原图 Base64 可避免多张图解码/重编码导致 CPU Time exceeded。
       if (contentType === 'image/jpeg') {
         return {
           bytes: buf.byteLength,
