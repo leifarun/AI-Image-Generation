@@ -222,16 +222,6 @@ onMounted(load)
       </div>
     </el-card>
 
-    <el-alert
-      title="模型使用提示"
-      type="warning"
-      :closable="false"
-      show-icon
-    >
-      <template #default>
-        模型 ID 存在不等于账号已开通。若任务仍提示 404 / InvalidEndpointOrModel，请到火山方舟模型广场开通对应模型。
-      </template>
-    </el-alert>
   </div>
 </template>
 
