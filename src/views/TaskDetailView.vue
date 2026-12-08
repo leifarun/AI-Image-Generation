@@ -614,7 +614,10 @@ function resultFor(row: unknown, index: number): DetailResult | undefined {
   const current = row as SubtemplateRow
   const results = detail.value?.results ?? []
   if (current.id) {
-    const exact = results.find((item) => item.subtemplate_id === current.id)
+    const exactResults = results.filter((item) => item.subtemplate_id === current.id)
+    const exact =
+      exactResults.find((item) => item.status !== 'failed' && Boolean(item.image_path)) ??
+      exactResults[0]
     if (exact) return exact
     const legacy = results[index]
     if (legacy && !legacy.subtemplate_id) return legacy
@@ -622,6 +625,19 @@ function resultFor(row: unknown, index: number): DetailResult | undefined {
   }
   return results[index]
 }
+
+/** 任务级图片进度按当前开关选中的子模板计算，每张成功结果计 1。 */
+const imageProgress = computed(() => {
+  if (!detail.value) return { done: 0, total: 0 }
+  const activeRows = subtemplateRows.value
+    .map((row, index) => ({ row, index }))
+    .filter(({ row }) => !isInactiveRow(row))
+  const done = activeRows.filter(({ row, index }) => {
+    const result = resultFor(row, index)
+    return Boolean(result && result.status !== 'failed' && result.image_path)
+  }).length
+  return { done, total: activeRows.length }
+})
 
 const overviewItems = computed<OverviewItem[]>(() =>
   subtemplateRows.value.map((row, index) => {
@@ -1361,7 +1377,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="base-info-cell">
               <span class="bi-label">图片进度</span>
-              <span class="bi-value">{{ detail.succeeded_count }} / {{ subtemplateRows.length || detail.image_count }}</span>
+              <span class="bi-value">{{ imageProgress.done }} / {{ imageProgress.total }}</span>
             </div>
             <div class="base-info-cell">
               <span class="bi-label">图片AI模型</span>
@@ -1764,7 +1780,7 @@ onBeforeUnmount(() => {
         <el-table-column label="图片数量" width="82" align="center">
           <template #default="{ row }">
             <span v-if="isCreate || isInactiveRow(row)">—</span>
-            <span v-else>{{ selectedSubtemplateIds.length || subtemplateRows.length }}</span>
+            <span v-else>1</span>
           </template>
         </el-table-column>
         <el-table-column label="实际成本" width="82" align="center">
