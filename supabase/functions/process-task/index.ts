@@ -522,11 +522,14 @@ async function handleTask(taskId: string): Promise<void> {
   const prompt = `${promptBase}\n\n（本次只生成第 ${index + 1}/${imageCount} 张图，对应图序：${child?.name ?? `图${index + 1}`}，请严格按照上面规则执行）`
 
   try {
+    const productReferenceLimit = correctionImage
+      ? Math.max(0, runtimeSettings.referenceImageLimit - 1)
+      : runtimeSettings.referenceImageLimit
     const productReferenceUrls = (productImages ?? [])
       .filter(Boolean)
-      .slice(0, runtimeSettings.referenceImageLimit)
+      .slice(0, productReferenceLimit)
     const referenceUrls = correctionImage
-      ? [...productReferenceUrls, correctionImage]
+      ? [correctionImage, ...productReferenceUrls]
       : productReferenceUrls
     const referenceImages = await prepareReferenceImages(
       referenceUrls,
@@ -552,7 +555,7 @@ async function handleTask(taskId: string): Promise<void> {
         runtimeSettings.timeoutMs,
         outputSize
       )
-    console.log(`[task ${taskId}] 第 ${index + 1} 张豆包返回成功，模型=${generationModel}`)
+    console.log(`[task ${taskId}] 第 ${index + 1} 张模型返回成功，模型=${generationModel}`)
     let savedPath: string
     if (generatedImage.b64) {
       savedPath = await saveImageBytesToStorage(
@@ -573,7 +576,7 @@ async function handleTask(taskId: string): Promise<void> {
         saveBudgetMs
       )
     } else {
-      throw new Error('豆包 API 未返回图片')
+      throw new Error('图片模型 API 未返回图片')
     }
 
     const { data: insertedResult, error: resultInsertError } = await supabase
