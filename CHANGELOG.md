@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.1.167] - 2026-12-08
+
+### 修复
+
+- 新增 `0066_fix_retry_after_cleanup.sql`，重新定义 `retry_task_image`、`retry_task` 和 `update_task_subtemplates`，移除对已删除字段 `started_at`、`completed_at` 的引用。
+- 修复图片任务“重做”返回 `400 column "started_at" of relation "tasks" does not exist` 的问题。
+- `process-task` 的豆包请求超时现在覆盖从建立请求到读取完整 JSON 响应体的全过程，避免收到响应头后响应体挂起，导致任务长期停在 `generating`。
+
+### 部署
+
+- 数据库迁移已在 Supabase SQL Editor 执行成功。
+- 新版 `process-task` Edge Function 已通过 Supabase Dashboard 部署。
+- 任务 `229ea6ce-7262-4044-b726-93d09207d05f` 的第 7 张图已实测试重做成功，状态为 `succeeded`，结果记录 1 条。
+
 ## [0.1.166] - 2026-12-04
 
 ### 变更

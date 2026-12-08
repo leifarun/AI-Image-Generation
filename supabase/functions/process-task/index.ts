@@ -1047,28 +1047,51 @@ async function callDoubao(
     body.image = referenceImages
   }
 
-  const resp = await fetchWithTimeout(`${ARK_BASE_URL}/images/generations`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${ARK_API_KEY}`
-    },
-    body: JSON.stringify(body)
-  }, timeoutMs)
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error(`请求超时（${timeoutMs}ms）`))
+    }, timeoutMs)
+  })
+  try {
+    const resp = await Promise.race([
+      fetch(`${ARK_BASE_URL}/images/generations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ARK_API_KEY}`
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      }),
+      timeoutPromise
+    ])
 
-  if (!resp.ok) {
-    const errText = await resp.text()
-    throw new Error(`豆包 API ${resp.status}: ${errText.slice(0, 200)}`)
-  }
+    // 响应头返回后模型仍可能长时间不结束 JSON 响应体；同一条超时控制
+    // 必须持续到响应体读取完成，确保能在平台硬时限前写回失败结果。
+    if (!resp.ok) {
+      const errText = await Promise.race([resp.text(), timeoutPromise])
+      throw new Error(`豆包 API ${resp.status}: ${errText.slice(0, 200)}`)
+    }
 
-  const json = await resp.json()
-  const generated = json?.data?.[0]
-  const b64 = typeof generated?.b64_json === 'string' ? generated.b64_json : null
-  const url = typeof generated?.url === 'string' ? generated.url : null
-  if (!b64 && !url) {
-    throw new Error('豆包 API 未返回图片链接')
+    const json = await Promise.race([resp.json(), timeoutPromise])
+    const generated = json?.data?.[0]
+    const b64 = typeof generated?.b64_json === 'string' ? generated.b64_json : null
+    const url = typeof generated?.url === 'string' ? generated.url : null
+    if (!b64 && !url) {
+      throw new Error('豆包 API 未返回图片链接')
+    }
+    return { b64, url }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      throw new Error(`请求超时（${timeoutMs}ms）`)
+    }
+    throw e
+  } finally {
+    if (timer) clearTimeout(timer)
   }
-  return { b64, url }
 }
 
 function decodeBase64ToBytes(b64: string): Uint8Array {
