@@ -52,7 +52,7 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     label: 'GPT Image 2.6 Flare',
     provider: '4sapi',
     billingMode: 'per_call',
-    outputPrice: 0.16,
+    outputPrice: 0.2,
     inputPrice: 0,
     inputFirstFree: true
   },
@@ -61,7 +61,7 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     label: 'GPT Image 2.6 Sunburst',
     provider: '4sapi',
     billingMode: 'per_call',
-    outputPrice: 0.2,
+    outputPrice: 0.25,
     inputPrice: 0,
     inputFirstFree: true
   }

@@ -797,7 +797,7 @@ function calculateGenerationCost(
   outputHeight: number
 ): number {
   if (isFoursApiImageModel(model)) {
-    return roundCost(model === 'gpt-image-2.6-sunburst-c' ? 0.2 : 0.16)
+    return roundCost(model === 'gpt-image-2.6-sunburst-c' ? 0.25 : 0.2)
   }
   const prices = getModelPricing(model)
   const count = Math.max(0, Math.min(referenceCount, 10))
