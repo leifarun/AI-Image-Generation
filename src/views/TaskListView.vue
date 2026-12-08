@@ -82,6 +82,7 @@ const searchPlaceholder = computed(() => {
 
 const tableData = ref<TaskRow[]>([])
 const resultThumbs = ref<Record<string, string[]>>({})
+const progressByTask = ref<Record<string, { done: number; total: number }>>({})
 const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
 const loading = ref(false)
 const selectedRows = ref<TaskRow[]>([])
@@ -162,11 +163,27 @@ async function loadThumbnails(rows: TaskRow[]) {
   }
 
   const next: Record<string, string[]> = {}
+  const nextProgress: Record<string, { done: number; total: number }> = {}
   const ids: string[] = []
   const offsets: number[] = []
   const allPaths: string[] = []
   for (const row of rows) {
     const generatedImages = imagesByTask[row.id] ?? []
+    const selectedIds = row.subtemplate_ids ?? []
+    const total = Math.max(1, selectedIds.length || Number(row.image_count ?? 0))
+    const fallbackDone = Math.min(Number(row.succeeded_count ?? 0), total)
+    const successfulIds = new Set(
+      generatedImages
+        .map((image) => image.subtemplate_id)
+        .filter((id): id is string => Boolean(id))
+    )
+    const done = resultImagesLoaded
+      ? selectedIds.length
+        ? selectedIds.filter((id) => successfulIds.has(id)).length
+        : Math.min(new Set(generatedImages.map((image) => image.image_path).filter(Boolean)).size, total)
+      : fallbackDone
+    nextProgress[row.id] = { done, total }
+
     const paths = resultImagesLoaded
       ? orderedGeneratedImagePaths(row, generatedImages)
       : (row.result_image_paths?.length
@@ -180,6 +197,7 @@ async function loadThumbnails(rows: TaskRow[]) {
     offsets.push(allPaths.length)
     allPaths.push(...paths)
   }
+  progressByTask.value = nextProgress
   if (allPaths.length) {
     try {
       const urls = await resolveTaskResultUrls(allPaths)
@@ -335,9 +353,8 @@ function progressText(row: TaskRow): string {
     return `${progress.done}/${progress.total}`
   }
   if (!hasRequestedAsset(row, 'image')) return '—'
-  const done = Number(row.succeeded_count ?? 0)
-  const total = Math.max(1, Number(row.image_count ?? 0))
-  return `${done}/${total}`
+  const progress = taskProgress(row)
+  return `${progress.done}/${progress.total}`
 }
 
 function progressDone(row: TaskRow): boolean {
@@ -345,7 +362,19 @@ function progressDone(row: TaskRow): boolean {
     const progress = productProgress(row)
     return progress.total > 0 && progress.done === progress.total
   }
-  return (row.succeeded_count ?? 0) >= row.image_count
+  const progress = taskProgress(row)
+  return progress.total > 0 && progress.done === progress.total
+}
+
+function taskProgress(row: TaskRow): { done: number; total: number } {
+  const loaded = progressByTask.value[row.id]
+  if (loaded) return loaded
+  const selectedCount = row.subtemplate_ids?.length ?? 0
+  const total = Math.max(1, selectedCount || Number(row.image_count ?? 0))
+  return {
+    done: Math.min(Number(row.succeeded_count ?? 0), total),
+    total
+  }
 }
 
 function productImageUrls(row: TaskRow): string[] {
