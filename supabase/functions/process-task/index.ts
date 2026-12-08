@@ -1254,6 +1254,27 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
   return bytes
 }
 
+// Amazon 图片 CDN 支持通过文件名尺寸段直接取缩略版本。
+// 优先请求远端小图，避免在 Edge Function 内解码/重编码大图造成 CPU 超限。
+function amazonImageVariantUrl(url: string, maxEdge: number): string {
+  let hostname = ''
+  try {
+    hostname = new URL(url).hostname.toLowerCase()
+  } catch {
+    return url
+  }
+  if (!hostname.endsWith('.media-amazon.com') && !hostname.endsWith('.images-amazon.com')) {
+    return url
+  }
+
+  const edge = Math.max(100, Math.min(2000, Math.round(maxEdge)))
+  return url
+    .replace(/(\._AC_)SL\d+(_)/i, `$1SL${edge}$2`)
+    .replace(/(\._AC_)(?:SX|SY|UL|UY)\d+(_)/i, `$1SL${edge}$2`)
+    .replace(/(\._)(?:SX|SY|UL|UY)\d+(_)/i, `$1SL${edge}$2`)
+    .replace(/(\._)SL\d+(_)/i, `$1SL${edge}$2`)
+}
+
 // 下载全部竞品参考图，按配置缩放并转为 JPEG Base64；数量与尺寸均由运行设置控制
 async function prepareReferenceImages(
   urls: string[] | null,
@@ -1263,14 +1284,23 @@ async function prepareReferenceImages(
   maxTotalBytes: number,
   maxImages: number
 ): Promise<string[]> {
-  const candidates = (urls ?? []).filter(Boolean).slice(0, maxImages)
+  const candidates = (urls ?? [])
+    .filter(Boolean)
+    .slice(0, maxImages)
+    .map((url) => ({
+      sourceUrl: url,
+      fetchUrl: amazonImageVariantUrl(url, maxEdge)
+    }))
   const prepared: string[] = []
   let totalBytes = 0
   const maxImageBytes = 10 * 1024 * 1024
 
   const results = await Promise.allSettled(
-    candidates.map(async (url) => {
-      const resp = await fetchWithTimeout(url, {
+    candidates.map(async ({ sourceUrl, fetchUrl }) => {
+      if (fetchUrl !== sourceUrl) {
+        console.log(`[task ${taskId}] 使用 Amazon ${maxEdge}px 参考图变体`)
+      }
+      const resp = await fetchWithTimeout(fetchUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
           'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',

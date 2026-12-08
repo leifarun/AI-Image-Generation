@@ -185,7 +185,7 @@ onMounted(load)
             :max="95"
             :step="1"
           />
-          <span class="form-tip">建议 85～90。</span>
+          <span class="form-tip">建议 85～90。用于非 JPEG 转换；Amazon JPEG 使用对应尺寸的 CDN 缩略图。</span>
         </el-form-item>
 
         <el-form-item label="参考图总大小上限">
