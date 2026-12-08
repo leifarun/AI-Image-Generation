@@ -1,6 +1,10 @@
 import type { AssetType, TaskRow } from '@/api/tasks'
 import { TASK_WAITING_STATUSES } from '@/constants/task'
 
+// 产品总状态只统计已经真正开放生成的模块。A+/视频上线前即使登记了
+// requested_asset_types，也不应影响图片项目的完成度和总状态。
+const IMPLEMENTED_ASSET_TYPES = new Set<AssetType>(['image'])
+
 export function requestedAssets(row: TaskRow): AssetType[] {
   return row.requested_asset_types?.length ? row.requested_asset_types : ['image']
 }
@@ -35,6 +39,7 @@ export function projectStatus(row: TaskRow, type: AssetType): string | null {
 
 export function enabledProjectStatuses(row: TaskRow): string[] {
   return requestedAssets(row)
+    .filter((type) => IMPLEMENTED_ASSET_TYPES.has(type))
     .map((type) => projectStatus(row, type))
     .filter((status): status is string => Boolean(status))
 }
