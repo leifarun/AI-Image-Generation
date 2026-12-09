@@ -345,7 +345,7 @@ async function handleCommand(command: string) {
   if (command === 'logout') {
     await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
     localStorage.removeItem('app-top-tabs')
-    userStore.logout()
+    await userStore.logout()
     router.push('/login')
   }
 }

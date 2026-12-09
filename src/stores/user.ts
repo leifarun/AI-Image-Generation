@@ -137,11 +137,20 @@ export const useUserStore = defineStore(
       }
     }
 
-    function logout() {
+    async function logout(): Promise<void> {
       user.value = null
       localStorage.removeItem(LOGIN_STARTED_AT_KEY)
       if (isSupabaseConfigured) {
-        void requireSupabase().auth.signOut()
+        try {
+          const { error } = await requireSupabase().auth.signOut({ scope: 'local' })
+          if (error) {
+            // eslint-disable-next-line no-console
+            console.warn('[logout] 清理本地登录会话失败:', error)
+          }
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.warn('[logout] 清理本地登录会话失败:', e)
+        }
       }
     }
 
