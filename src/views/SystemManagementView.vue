@@ -75,7 +75,7 @@ async function save() {
   }
 }
 
-function handleLogoModeChange(mode: string) {
+function handleLogoModeChange(mode: string | number | boolean | undefined) {
   logoSourceMode.value = mode === 'local' ? 'local' : 'url'
   if (logoSourceMode.value === 'url' && siteLogoUrl.value.startsWith('data:image/')) {
     siteLogoUrl.value = ''
