@@ -144,8 +144,6 @@ export const useUserStore = defineStore(
             // eslint-disable-next-line no-console
             console.warn('[applySession] 资料获取失败:', e)
           })
-      } else {
-        user.value = null
       }
     }
 

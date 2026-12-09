@@ -66,7 +66,9 @@ if (isSupabaseConfigured && supabase) {
       }, 300)
       return
     }
-    userStore.applySession(session)
+    if (session?.user) {
+      userStore.applySession(session)
+    }
   })
 }
 
