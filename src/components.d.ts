@@ -44,6 +44,7 @@ declare module 'vue' {
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SiteLogo: typeof import('./components/SiteLogo.vue')['default']
     StatusTag: typeof import('./components/StatusTag.vue')['default']
   }
   export interface GlobalDirectives {

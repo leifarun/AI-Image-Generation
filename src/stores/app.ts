@@ -31,10 +31,40 @@ export const useAppStore = defineStore('app', () => {
       publicSettings.value = { ...DEFAULT_PUBLIC_APP_SETTINGS }
     }
     applyTabTitle()
+    applyFavicon()
   }
 
   function applyTabTitle(pageTitle?: string): void {
     document.title = pageTitle ? `${pageTitle} - ${siteTabTitle.value}` : siteTabTitle.value
+  }
+
+  function applyFavicon(): void {
+    let link = document.querySelector<HTMLLinkElement>('#app-favicon')
+    if (!link) {
+      link = document.createElement('link')
+      link.id = 'app-favicon'
+      link.rel = 'icon'
+      document.head.appendChild(link)
+    }
+
+    if (siteLogoUrl.value) {
+      link.removeAttribute('type')
+      link.href = new URL(siteLogoUrl.value, window.location.href).href
+      return
+    }
+
+    const text = siteLogoText.value.trim().slice(0, 2) || 'AI'
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#0B55C4"/><stop offset="1" stop-color="#12A3AA"/>
+      </linearGradient></defs>
+      <rect width="64" height="64" rx="15" fill="url(#g)"/>
+      <text x="32" y="41" text-anchor="middle" fill="#fff"
+        font-family="Arial, sans-serif" font-size="${text.length > 1 ? 23 : 29}"
+        font-weight="700">${escapeXml(text)}</text>
+    </svg>`
+    link.type = 'image/svg+xml'
+    link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
   }
 
   return {
@@ -45,6 +75,20 @@ export const useAppStore = defineStore('app', () => {
     siteLogoUrl,
     reloginTimeoutHours,
     loadPublicSettings,
-    applyTabTitle
+    applyTabTitle,
+    applyFavicon
   }
 })
+
+function escapeXml(value: string): string {
+  return value.replace(/[<>&"']/g, (character) => {
+    const entities: Record<string, string> = {
+      '<': '&lt;',
+      '>': '&gt;',
+      '&': '&amp;',
+      '"': '&quot;',
+      "'": '&apos;'
+    }
+    return entities[character] ?? character
+  })
+}

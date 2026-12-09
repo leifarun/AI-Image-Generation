@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance } from 'element-plus'
 import { Connection, Goods, Lock, MagicStick, User } from '@element-plus/icons-vue'
 import { isSupabaseConfigured } from '@/api/supabase'
+import SiteLogo from '@/components/SiteLogo.vue'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
@@ -24,9 +25,6 @@ const rules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 
-const logoUrl = computed(
-  () => appStore.siteLogoUrl || `${import.meta.env.BASE_URL}company-logo.png`
-)
 const currentYear = new Date().getFullYear()
 
 function handlePointerMove(event: PointerEvent) {
@@ -83,7 +81,7 @@ async function handleLogin() {
     <header class="login-header">
       <div class="brand">
         <span class="brand-logo">
-          <img :src="logoUrl" :alt="appStore.siteName" />
+          <SiteLogo />
         </span>
         <span class="brand-copy">
           <strong>{{ appStore.siteName }}</strong>
@@ -143,7 +141,7 @@ async function handleLogin() {
               <span>01 / 04</span>
             </div>
             <div class="product-mark">
-              <img :src="logoUrl" :alt="appStore.siteName" />
+              <SiteLogo />
             </div>
             <div class="product-caption">
               <span>AI PRODUCT VISUAL</span>
@@ -370,10 +368,9 @@ async function handleLogin() {
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
   backdrop-filter: blur(18px);
 
-  img {
+  :deep(.site-logo) {
     width: 32px;
     height: 32px;
-    object-fit: contain;
   }
 }
 
@@ -637,10 +634,9 @@ h1 {
     0 18px 42px rgba(0, 0, 0, 0.26),
     0 0 40px rgba(82, 177, 255, 0.2);
 
-  img {
+  :deep(.site-logo) {
     width: 66px;
     height: 66px;
-    object-fit: contain;
   }
 }
 
@@ -1028,7 +1024,7 @@ h1 {
     height: 74px;
     margin-top: 20px;
 
-    img {
+    :deep(.site-logo) {
       width: 56px;
       height: 56px;
     }

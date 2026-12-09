@@ -16,6 +16,7 @@ import {
   UserFilled
 } from '@element-plus/icons-vue'
 import { NAV_TITLES } from '@/constants/navigation'
+import SiteLogo from '@/components/SiteLogo.vue'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
@@ -52,8 +53,6 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const userStore = useUserStore()
-const companyLogoUrl = `${import.meta.env.BASE_URL}company-logo.png`
-const resolvedLogoUrl = computed(() => appStore.siteLogoUrl || companyLogoUrl)
 
 const railDefinitions: RailEntry[] = [
   {
@@ -386,7 +385,7 @@ onBeforeUnmount(() => {
   <div class="admin-layout">
     <aside class="sidebar-rail">
       <div class="rail-logo">
-        <img :src="resolvedLogoUrl" :alt="appStore.siteName" class="logo-image" />
+        <SiteLogo />
       </div>
       <nav class="rail-nav">
         <button
@@ -553,11 +552,9 @@ onBeforeUnmount(() => {
   justify-content: center;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 
-  .logo-image {
+  :deep(.site-logo) {
     width: 34px;
     height: 34px;
-    object-fit: contain;
-    display: block;
   }
 }
 

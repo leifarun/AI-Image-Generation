@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh, Select } from '@element-plus/icons-vue'
 import {
@@ -9,6 +9,7 @@ import {
   saveSystemManagementSettings,
   type SystemManagementSettings
 } from '@/api/settings'
+import SiteLogo from '@/components/SiteLogo.vue'
 import { useAppStore } from '@/stores/app'
 
 const appStore = useAppStore()
@@ -23,6 +24,9 @@ const superAdminQuota = ref(DEFAULT_POSITION_QUOTAS.super_admin)
 const managerQuota = ref(DEFAULT_POSITION_QUOTAS.manager)
 const teamLeaderQuota = ref(DEFAULT_POSITION_QUOTAS.team_leader)
 const operatorQuota = ref(DEFAULT_POSITION_QUOTAS.operator)
+const previewTabTitle = computed(
+  () => siteTabTitle.value.trim() || siteName.value.trim() || 'AI 图片工场'
+)
 
 async function load() {
   loading.value = true
@@ -31,7 +35,7 @@ async function load() {
     siteName.value = settings.site_name
     siteTabTitle.value = settings.site_tab_title
     siteLogoUrl.value = settings.site_logo_url
-    siteLogoText.value = settings.site_logo_text
+    siteLogoText.value = settings.site_logo_text.slice(0, 2)
     reloginTimeoutHours.value = settings.relogin_timeout_hours
     superAdminQuota.value = settings.position_monthly_quotas.super_admin
     managerQuota.value = settings.position_monthly_quotas.manager
@@ -55,7 +59,7 @@ async function save() {
       site_name: siteName.value,
       site_tab_title: siteTabTitle.value,
       site_logo_url: siteLogoUrl.value,
-      site_logo_text: siteLogoText.value,
+      site_logo_text: siteLogoText.value.trim().slice(0, 2) || 'AI',
       relogin_timeout_hours: reloginTimeoutHours.value,
       position_monthly_quotas: {
         super_admin: superAdminQuota.value,
@@ -127,10 +131,47 @@ onMounted(load)
             <div class="field-help">显示在浏览器标签页标题中，页面名称会自动拼接在它前面。</div>
           </el-form-item>
           <el-form-item label="Logo 图片地址">
-            <el-input v-model="siteLogoUrl" clearable placeholder="留空时使用默认公司 Logo；可填写 https:// 图片地址" />
+            <el-input v-model="siteLogoUrl" clearable placeholder="留空时使用下方 Logo 备用标识" />
+            <div class="field-help">
+              保存后会同步到左侧导航、登录页和浏览器标签页图标。
+            </div>
           </el-form-item>
-          <el-form-item label="Logo 标识文字">
-            <el-input v-model="siteLogoText" maxlength="8" show-word-limit placeholder="未配置 Logo 图片时显示，例如 AI" />
+          <el-form-item label="Logo 备用标识">
+            <el-input v-model="siteLogoText" maxlength="2" show-word-limit placeholder="例如 AI" />
+            <div class="field-help">
+              Logo 图片为空或加载失败时显示，取前 2 个字符；浏览器标签图标也会同步使用。
+            </div>
+          </el-form-item>
+          <el-form-item label="品牌标识预览">
+            <div class="logo-preview-grid">
+              <div class="logo-preview-item">
+                <span class="preview-logo preview-logo--actual">
+                  <SiteLogo :src="siteLogoUrl" :text="siteLogoText" />
+                </span>
+                <div>
+                  <strong>实际 Logo</strong>
+                  <small>侧栏与登录页</small>
+                </div>
+              </div>
+              <div class="logo-preview-item">
+                <span class="preview-logo">
+                  <SiteLogo src="" :text="siteLogoText" />
+                </span>
+                <div>
+                  <strong>备用文字</strong>
+                  <small>图片为空时使用</small>
+                </div>
+              </div>
+              <div class="logo-preview-item logo-preview-browser">
+                <span class="preview-favicon">
+                  <SiteLogo :src="siteLogoUrl" :text="siteLogoText" />
+                </span>
+                <div>
+                  <strong>{{ previewTabTitle }}</strong>
+                  <small>浏览器标签</small>
+                </div>
+              </div>
+            </div>
           </el-form-item>
         </el-form>
       </section>
@@ -233,6 +274,73 @@ onMounted(load)
   line-height: 1.6;
 }
 
+.logo-preview-grid {
+  display: grid;
+  width: min(760px, 100%);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.logo-preview-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e7ebf0;
+  border-radius: 8px;
+  background: #fafbfc;
+
+  > div {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  strong {
+    overflow: hidden;
+    color: #303133;
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    color: #909399;
+    font-size: 10px;
+  }
+}
+
+.preview-logo {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #dfe4ea;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.preview-logo--actual {
+  box-shadow: 0 6px 16px rgba(29, 68, 112, 0.1);
+}
+
+.logo-preview-browser {
+  background: #f4f6f8;
+}
+
+.preview-favicon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
 .quota-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(320px, 1fr));
@@ -262,6 +370,10 @@ onMounted(load)
 
 @media (max-width: 900px) {
   .quota-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .logo-preview-grid {
     grid-template-columns: 1fr;
   }
 
