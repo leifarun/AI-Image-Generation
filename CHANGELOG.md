@@ -17,6 +17,8 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #201 与 GitHub Pages 部署成功。
+- 线上顶部固定页签已确认恢复为“首页”。
 
 ## [0.1.187] - 2026-12-09
 
