@@ -32,6 +32,7 @@ export const useUserStore = defineStore(
   'user',
   () => {
     const user = ref<SessionUser | null>(null)
+    let authSyncVersion = 0
 
     const isAuthenticated = computed(() => user.value !== null)
     const role = computed<Role | null>(() => user.value?.role ?? null)
@@ -47,11 +48,14 @@ export const useUserStore = defineStore(
         .single<ProfileRow>()
 
       if (error || !data) {
-        await supabase.auth.signOut()
+        if (error) {
+          throw new Error(`员工资料读取失败：${error.message}`)
+        }
+        await supabase.auth.signOut({ scope: 'local' })
         throw new Error('账号尚未建档，请联系管理员在后台创建账号')
       }
       if (data.status === 'disabled') {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         throw new Error('账号已被停用，请联系管理员')
       }
       return {
@@ -63,6 +67,15 @@ export const useUserStore = defineStore(
         department: data.department,
         work_group: data.work_group
       }
+    }
+
+    async function syncProfile(authUser: User): Promise<SessionUser> {
+      const version = ++authSyncVersion
+      const profile = await fetchProfile(authUser)
+      if (version === authSyncVersion) {
+        user.value = profile
+      }
+      return profile
     }
 
     /** 登录：登录名 + 密码 → 系统定位真实账号 → 认证 → 拉取角色资料 */
@@ -87,7 +100,8 @@ export const useUserStore = defineStore(
       })
       if (error) throw new Error('登录名或密码错误')
       if (data.user) {
-        user.value = await fetchProfile(data.user)
+        const profile = await syncProfile(data.user)
+        user.value = profile
         localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
       }
     }
@@ -105,7 +119,8 @@ export const useUserStore = defineStore(
       ])
       if (result.data.session?.user) {
         try {
-          user.value = await fetchProfile(result.data.session.user)
+          const profile = await syncProfile(result.data.session.user)
+          user.value = profile
           if (!localStorage.getItem(LOGIN_STARTED_AT_KEY)) {
             localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
           }
@@ -123,12 +138,9 @@ export const useUserStore = defineStore(
     /** 订阅认证状态变化（登录/登出/Token 刷新） */
     function applySession(session: { user: User | null } | null): void {
       if (session?.user) {
-        void fetchProfile(session.user)
-          .then((u) => {
-            user.value = u
-          })
+        void syncProfile(session.user)
+          .then(() => undefined)
           .catch((e) => {
-            user.value = null
             // eslint-disable-next-line no-console
             console.warn('[applySession] 资料获取失败:', e)
           })
@@ -138,6 +150,7 @@ export const useUserStore = defineStore(
     }
 
     async function logout(): Promise<void> {
+      authSyncVersion += 1
       user.value = null
       localStorage.removeItem(LOGIN_STARTED_AT_KEY)
       if (isSupabaseConfigured) {
@@ -155,13 +168,18 @@ export const useUserStore = defineStore(
     }
 
     /** 校验当前设备是否仍持有 Supabase 登录会话。 */
-    async function hasLiveSession(): Promise<boolean> {
+    async function hasLiveSession(waitMs = 1500): Promise<boolean> {
       if (!isSupabaseConfigured) return false
-      try {
-        const { data, error } = await requireSupabase().auth.getSession()
-        return !error && Boolean(data.session?.user)
-      } catch {
-        return false
+      const deadline = Date.now() + waitMs
+      while (true) {
+        try {
+          const { data, error } = await requireSupabase().auth.getSession()
+          if (!error && data.session?.user) return true
+        } catch {
+          // 短暂读取失败时继续等待，最终再判定为无效会话。
+        }
+        if (Date.now() >= deadline) return false
+        await new Promise((resolve) => setTimeout(resolve, 100))
       }
     }
 
