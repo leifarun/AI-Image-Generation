@@ -1252,7 +1252,7 @@ watch(isProductMode, async () => {
           @change="updateFreezeSettings"
         />
       </div>
-      <el-checkbox-group class="column-config-list">
+      <div class="column-config-list">
         <el-checkbox
           v-for="column in currentColumnOptions"
           :key="`config-${column.field}`"
@@ -1262,7 +1262,7 @@ watch(isProductMode, async () => {
         >
           {{ column.title }}
         </el-checkbox>
-      </el-checkbox-group>
+      </div>
       <template #footer>
         <el-button @click="resetColumnVisibility">恢复默认</el-button>
         <el-button type="primary" @click="columnConfigVisible = false">完成</el-button>
@@ -1288,7 +1288,7 @@ watch(isProductMode, async () => {
           {{ exportableColumnOptions.some((column) => exportSelection[column.field] === false) ? '全选' : '取消全选' }}
         </el-button>
       </div>
-      <el-checkbox-group class="column-config-list export-column-list">
+      <div class="column-config-list export-column-list">
         <el-checkbox
           v-for="column in exportableColumnOptions"
           :key="`export-${column.field}`"
@@ -1296,7 +1296,7 @@ watch(isProductMode, async () => {
         >
           {{ column.title }}
         </el-checkbox>
-      </el-checkbox-group>
+      </div>
       <template #footer>
         <el-button @click="exportDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="exportCsv">导出 CSV</el-button>
