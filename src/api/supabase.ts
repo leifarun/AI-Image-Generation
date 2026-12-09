@@ -7,7 +7,13 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const isSupabaseConfigured = Boolean(url && key)
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(url as string, key as string)
+  ? createClient(url as string, key as string, {
+      auth: {
+        // 登录会话按浏览器标签页隔离，避免其他旧标签页的退出事件清除新登录会话。
+        // 当前应用内的多页签仍共用同一个浏览器标签页会话。
+        storage: window.sessionStorage
+      }
+    })
   : null
 
 export function requireSupabase(): SupabaseClient {
