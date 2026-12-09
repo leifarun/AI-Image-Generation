@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { Key, Plus, Refresh, Select } from '@element-plus/icons-vue'
 import {
@@ -21,7 +20,6 @@ import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/datetime'
 
 const userStore = useUserStore()
-const router = useRouter()
 const loading = ref(false)
 const account = ref<AccountCenterInfo | null>(null)
 const requests = ref<QuotaRequestRow[]>([])
@@ -88,11 +86,6 @@ const canApply = computed(() => account.value?.position !== 'super_admin')
 async function load() {
   loading.value = true
   try {
-    if (!(await userStore.hasLiveSession())) {
-      await userStore.logout()
-      await router.replace({ name: 'login', query: { redirect: '/account' } })
-      return
-    }
     const [profile, rows] = await Promise.all([fetchAccountCenter(), fetchQuotaRequests()])
     account.value = profile
     requests.value = rows
