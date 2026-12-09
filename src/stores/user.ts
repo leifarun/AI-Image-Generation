@@ -100,9 +100,26 @@ export const useUserStore = defineStore(
         password
       })
       if (error) throw new Error('登录名或密码错误')
-      if (data.user) {
+      if (data.user && data.session) {
         const profile = await syncProfile(data.user)
         user.value = profile
+        // 快速切换账号时可能收到旧退出事件的延迟回调。
+        // 在返回登录页面前再次确认并恢复本次登录返回的会话。
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        const current = await supabase.auth.getSession()
+        if (
+          current.error ||
+          !current.data.session ||
+          current.data.session.user.id !== data.user.id
+        ) {
+          const restored = await supabase.auth.setSession({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token
+          })
+          if (restored.error) {
+            throw new Error(`登录会话建立失败：${restored.error.message}`)
+          }
+        }
         loginCompletedAt = Date.now()
         localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
       }
