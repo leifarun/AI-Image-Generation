@@ -101,25 +101,28 @@ export const useUserStore = defineStore(
       })
       if (error) throw new Error('登录名或密码错误')
       if (data.user && data.session) {
-        const profile = await syncProfile(data.user)
-        user.value = profile
+        let authUser = data.user
         // 快速切换账号时可能收到旧退出事件的延迟回调。
-        // 在返回登录页面前再次确认并恢复本次登录返回的会话。
+        // 等待事件落定后，如果本次会话被旧事件清掉，就用同一凭据重新登录一次。
         await new Promise((resolve) => setTimeout(resolve, 150))
         const current = await supabase.auth.getSession()
         if (
           current.error ||
           !current.data.session ||
-          current.data.session.user.id !== data.user.id
+          current.data.session.user.id !== authUser.id
         ) {
-          const restored = await supabase.auth.setSession({
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          const retry = await supabase.auth.signInWithPassword({
+            email: emailData as string,
+            password
           })
-          if (restored.error) {
-            throw new Error(`登录会话建立失败：${restored.error.message}`)
+          if (retry.error || !retry.data.user || !retry.data.session) {
+            throw new Error('登录会话建立失败，请重试')
           }
+          authUser = retry.data.user
         }
+        const profile = await syncProfile(authUser)
+        user.value = profile
         loginCompletedAt = Date.now()
         localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
       }
