@@ -38,28 +38,23 @@ export interface QuotaRequestRow {
 }
 
 export async function fetchAccountCenter(): Promise<AccountCenterInfo> {
-  const supabase = requireSupabase()
-  const { data, error } = await supabase.rpc('get_my_account_center')
-  if (error) throw new Error(error.message)
+  const data = await rpcAccount<AccountCenterInfo | AccountCenterInfo[]>(
+    'get_my_account_center'
+  )
   const row = Array.isArray(data) ? data[0] : data
   if (!row) throw new Error('账号资料不存在')
   return row as AccountCenterInfo
 }
 
 export async function fetchQuotaRequests(): Promise<QuotaRequestRow[]> {
-  const supabase = requireSupabase()
-  const { data, error } = await supabase.rpc('get_my_quota_requests')
-  if (error) throw new Error(error.message)
-  return (data ?? []) as QuotaRequestRow[]
+  return rpcAccount<QuotaRequestRow[]>('get_my_quota_requests')
 }
 
 export async function submitQuotaRequest(amount: number, reason: string): Promise<string> {
-  const supabase = requireSupabase()
-  const { data, error } = await supabase.rpc('submit_quota_request', {
+  const data = await rpcAccount<string>('submit_quota_request', {
     p_amount: amount,
     p_reason: reason.trim()
   })
-  if (error) throw new Error(error.message)
   return String(data)
 }
 
@@ -68,13 +63,11 @@ export async function reviewQuotaRequest(
   approved: boolean,
   note: string
 ): Promise<void> {
-  const supabase = requireSupabase()
-  const { error } = await supabase.rpc('review_quota_request', {
+  await rpcAccount('review_quota_request', {
     p_request_id: requestId,
     p_approve: approved,
     p_review_note: note.trim()
   })
-  if (error) throw new Error(error.message)
 }
 
 export async function changeOwnPassword(
@@ -91,4 +84,55 @@ export async function changeOwnPassword(
 
   const { error } = await supabase.auth.updateUser({ password: newPassword })
   if (error) throw new Error(`修改密码失败：${error.message}`)
+}
+
+async function rpcAccount<T = unknown>(
+  functionName: string,
+  args: Record<string, unknown> = {}
+): Promise<T> {
+  const { url, key, accessToken } = await requireAccountRpcContext()
+  const response = await fetch(`${url}/rest/v1/rpc/${functionName}`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(args)
+  })
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as
+      | { message?: string; error_description?: string }
+      | null
+    throw new Error(
+      payload?.message ?? payload?.error_description ?? `账号接口请求失败（${response.status}）`
+    )
+  }
+  return (await response.json()) as T
+}
+
+async function requireAccountRpcContext(): Promise<{
+  url: string
+  key: string
+  accessToken: string
+}> {
+  const supabase = requireSupabase()
+  const url = import.meta.env.VITE_SUPABASE_URL as string
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string
+  const deadline = Date.now() + 2500
+  while (true) {
+    const { data, error } = await supabase.auth.getSession()
+    const accessToken = data.session?.access_token
+    if (!error && accessToken) {
+      return {
+        url,
+        key,
+        accessToken
+      }
+    }
+    if (Date.now() >= deadline) {
+      throw new Error('登录状态已失效，请重新登录')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
 }
