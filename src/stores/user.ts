@@ -20,7 +20,7 @@ interface ProfileRow {
   id: string
   name: string
   role: Role
-  position: StaffPosition
+  job_position: StaffPosition
   department: string | null
   work_group: string | null
   status: 'active' | 'disabled'
@@ -42,7 +42,7 @@ export const useUserStore = defineStore(
       const supabase = requireSupabase()
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, name, role, position:job_position, department, work_group, status')
+        .select('id, name, role, job_position, department, work_group, status')
         .eq('id', authUser.id)
         .single<ProfileRow>()
 
@@ -59,7 +59,7 @@ export const useUserStore = defineStore(
         email: authUser.email ?? '',
         name: data.name || authUser.email?.split('@')[0] || '',
         role: data.role,
-        position: data.position,
+        position: data.job_position,
         department: data.department,
         work_group: data.work_group
       }
