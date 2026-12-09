@@ -46,8 +46,18 @@ router.afterEach((to) => {
 const userStore = useUserStore()
 if (isSupabaseConfigured && supabase) {
   await userStore.restoreSession()
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
     userStore.applySession(session)
+    if (event === 'SIGNED_OUT') {
+      localStorage.removeItem('app-top-tabs')
+      const current = router.currentRoute.value
+      if (!current.meta.public) {
+        void router.replace({
+          name: 'login',
+          query: { redirect: current.fullPath }
+        })
+      }
+    }
   })
 }
 

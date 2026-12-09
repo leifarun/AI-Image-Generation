@@ -154,6 +154,17 @@ export const useUserStore = defineStore(
       }
     }
 
+    /** 校验当前设备是否仍持有 Supabase 登录会话。 */
+    async function hasLiveSession(): Promise<boolean> {
+      if (!isSupabaseConfigured) return false
+      try {
+        const { data, error } = await requireSupabase().auth.getSession()
+        return !error && Boolean(data.session?.user)
+      } catch {
+        return false
+      }
+    }
+
     return {
       user,
       isAuthenticated,
@@ -162,10 +173,8 @@ export const useUserStore = defineStore(
       login,
       restoreSession,
       applySession,
-      logout
+      logout,
+      hasLiveSession
     }
-  },
-  {
-    persist: true
   }
 )
