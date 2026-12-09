@@ -155,18 +155,17 @@ watch(
   }
 )
 
-const HOME_TAB_PATH = '/'
-const homeTab = computed<TopTab>(() => ({
+const HOME_TAB: TopTab = {
   routeKey: 'home',
-  path: HOME_TAB_PATH,
-  title: appStore.siteName,
+  path: '/',
+  title: NAV_TITLES.globalPatrol,
   closable: false
-}))
+}
 
 function loadTopTabs(): TopTab[] {
   try {
     const stored = JSON.parse(localStorage.getItem('app-top-tabs') ?? '[]')
-    if (!Array.isArray(stored)) return [homeTab.value]
+    if (!Array.isArray(stored)) return [HOME_TAB]
     const tabs = stored.filter(
       (tab): tab is Omit<TopTab, 'routeKey'> =>
         Boolean(tab && typeof tab.path === 'string' && typeof tab.title === 'string')
@@ -181,7 +180,7 @@ function loadTopTabs(): TopTab[] {
     })
     const deduped: TopTab[] = []
     for (const tab of tabs) {
-      if (tab.path === HOME_TAB_PATH) continue
+      if (tab.path === HOME_TAB.path) continue
       const duplicateIndex = deduped.findIndex((item) => item.routeKey === tab.routeKey)
       if (duplicateIndex >= 0) {
         deduped.splice(duplicateIndex, 1, tab)
@@ -189,26 +188,18 @@ function loadTopTabs(): TopTab[] {
         deduped.push(tab)
       }
     }
-    return [homeTab.value, ...deduped]
+    return [HOME_TAB, ...deduped]
   } catch {
-    return [homeTab.value]
+    return [HOME_TAB]
   }
 }
 
 const topTabs = ref<TopTab[]>(loadTopTabs())
-watch(
-  () => appStore.siteName,
-  (siteName) => {
-    const home = topTabs.value.find((tab) => tab.routeKey === 'home')
-    if (home) home.title = siteName
-  },
-  { immediate: true }
-)
 
 function addCurrentTab() {
   const title = route.meta.title as string | undefined
   if (!title || route.meta.public) return
-  if (route.path === HOME_TAB_PATH) return
+  if (route.path === HOME_TAB.path) return
   const path = route.fullPath
   const routeKey = String(route.name ?? path)
   const existingByKey = topTabs.value.find(
@@ -243,7 +234,7 @@ function closeTopTab(tab: TopTab) {
   if (index < 0) return
   topTabs.value.splice(index, 1)
   if (route.fullPath === tab.path) {
-    const fallback = topTabs.value[Math.max(0, index - 1)] ?? homeTab.value
+    const fallback = topTabs.value[Math.max(0, index - 1)] ?? HOME_TAB
     router.push(fallback.path)
   }
 }
