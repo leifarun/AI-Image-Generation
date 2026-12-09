@@ -19,6 +19,9 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #199 与 GitHub Pages 部署成功。
+- 线上 HTML 已确认不再固定加载蓝底 AI 图标，并包含同步读取品牌缓存的启动脚本。
+- 线上页面加载后无控制台错误，上传 Logo 与网站名称正常显示。
 
 ## [0.1.186] - 2026-12-09
 
