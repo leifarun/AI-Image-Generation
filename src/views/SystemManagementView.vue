@@ -143,7 +143,7 @@ onMounted(load)
         </div>
         <div class="quota-grid">
           <div class="quota-cell">
-            <div class="quota-position">超级管理员</div>
+            <div class="quota-position">管理员</div>
             <el-input-number v-model="superAdminQuota" :min="0" :max="1000000" :precision="2" :step="50" controls-position="right" />
             <span class="quota-unit">元 / 月</span>
           </div>
@@ -153,7 +153,7 @@ onMounted(load)
             <span class="quota-unit">元 / 月</span>
           </div>
           <div class="quota-cell">
-            <div class="quota-position">小组长</div>
+            <div class="quota-position">组长</div>
             <el-input-number v-model="teamLeaderQuota" :min="0" :max="1000000" :precision="2" :step="50" controls-position="right" />
             <span class="quota-unit">元 / 月</span>
           </div>

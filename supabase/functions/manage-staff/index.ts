@@ -163,7 +163,7 @@ async function updateStaff(body: RequestBody, requesterId: string): Promise<Reco
 
   const target = await getProfile(userId)
   if (userId === requesterId && (position !== 'super_admin' || status !== 'active')) {
-    throw new Error('不能停用自己或取消自己的超级管理员职位')
+    throw new Error('不能停用自己或取消自己的管理员职位')
   }
 
   await ensureLoginIdAvailable(loginId, userId)
@@ -179,7 +179,7 @@ async function updateStaff(body: RequestBody, requesterId: string): Promise<Reco
       .eq('job_position', 'super_admin')
       .eq('status', 'active')
     if (error) throw new Error(error.message)
-    if ((count ?? 0) <= 1) throw new Error('系统至少需要保留一名启用中的超级管理员')
+    if ((count ?? 0) <= 1) throw new Error('系统至少需要保留一名启用中的管理员')
   }
 
   const { error } = await supabase
@@ -296,13 +296,13 @@ function validateOrganization(
   }
 
   if (position !== 'super_admin' && !department) {
-    throw new Error('主管、小组长和运营必须选择部门')
+    throw new Error('主管、组长和运营必须选择部门')
   }
   if (
     (position === 'team_leader' || position === 'operator') &&
     !workGroup
   ) {
-    throw new Error('小组长和运营必须选择小组')
+    throw new Error('组长和运营必须选择小组')
   }
 
   const groupsByDepartment: Record<string, string[]> = {

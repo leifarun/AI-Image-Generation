@@ -3,9 +3,9 @@ export type DepartmentName = '运营一部' | '运营二部' | '运营三部'
 export type WorkGroupName = '1.1组' | '1.2组' | '2.1组' | '2.2组' | '3.1组' | '3.2组'
 
 export const POSITION_OPTIONS: Array<{ value: StaffPosition; label: string }> = [
-  { value: 'super_admin', label: '超级管理员' },
+  { value: 'super_admin', label: '管理员' },
   { value: 'manager', label: '主管' },
-  { value: 'team_leader', label: '小组长' },
+  { value: 'team_leader', label: '组长' },
   { value: 'operator', label: '运营' }
 ]
 

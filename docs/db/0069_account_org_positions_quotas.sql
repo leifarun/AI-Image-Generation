@@ -81,7 +81,7 @@ alter table public.profiles
   );
 
 comment on column public.profiles.job_position is
-  '对外职位：super_admin 超级管理员 / manager 主管 / team_leader 小组长 / operator 运营';
+  '对外职位：super_admin 管理员 / manager 主管 / team_leader 组长 / operator 运营';
 comment on column public.profiles.department is '所属部门：运营一部 / 运营二部 / 运营三部';
 comment on column public.profiles.work_group is '所属小组：1.1组 / 1.2组 / 2.1组 / 2.2组 / 3.1组 / 3.2组';
 
@@ -425,7 +425,7 @@ begin
     raise exception '账号不存在或已停用';
   end if;
   if v_me.job_position = 'super_admin' then
-    raise exception '超级管理员不需要申请加量包';
+    raise exception '管理员不需要申请加量包';
   end if;
   if exists (
     select 1
