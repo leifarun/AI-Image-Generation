@@ -59,7 +59,7 @@ let layoutObserver: ResizeObserver | null = null
 const filters = reactive({
   keyword: '',
   searchField: 'msku' as 'asin' | 'msku' | 'brand_name' | 'product_title',
-  matchMode: 'fuzzy' as 'exact' | 'fuzzy',
+  matchMode: 'exact' as 'exact' | 'fuzzy',
   batchMskus: [] as string[],
   status: '',
   marketplace: '',
@@ -329,7 +329,7 @@ function submitBatchSearch() {
 function handleReset() {
   filters.keyword = ''
   filters.searchField = 'msku'
-  filters.matchMode = 'fuzzy'
+  filters.matchMode = 'exact'
   filters.batchMskus = []
   filters.status = ''
   filters.marketplace = ''
