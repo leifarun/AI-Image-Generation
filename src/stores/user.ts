@@ -42,7 +42,7 @@ export const useUserStore = defineStore(
       const supabase = requireSupabase()
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, name, role, position, department, work_group, status')
+        .select('id, name, role, position:job_position, department, work_group, status')
         .eq('id', authUser.id)
         .single<ProfileRow>()
 
