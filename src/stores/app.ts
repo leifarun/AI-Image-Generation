@@ -8,8 +8,12 @@ export const DEFAULT_PUBLIC_APP_SETTINGS: PublicAppSettings = {
   relogin_timeout_hours: 12
 }
 
+const PUBLIC_APP_SETTINGS_CACHE_KEY = 'app-public-settings-v1'
+
 export const useAppStore = defineStore('app', () => {
-  const publicSettings = ref<PublicAppSettings>({ ...DEFAULT_PUBLIC_APP_SETTINGS })
+  const publicSettings = ref<PublicAppSettings>(
+    readCachedPublicSettings() ?? { ...DEFAULT_PUBLIC_APP_SETTINGS }
+  )
   const siteName = computed(() => publicSettings.value.site_name || DEFAULT_PUBLIC_APP_SETTINGS.site_name)
   const siteTabTitle = computed(() => siteName.value)
   const siteLogoText = computed(() => siteName.value.trim().slice(0, 2) || 'AI')
@@ -20,9 +24,11 @@ export const useAppStore = defineStore('app', () => {
 
   async function loadPublicSettings(): Promise<void> {
     try {
-      publicSettings.value = await fetchPublicAppSettings()
+      const settings = await fetchPublicAppSettings()
+      publicSettings.value = settings
+      writeCachedPublicSettings(settings)
     } catch {
-      publicSettings.value = { ...DEFAULT_PUBLIC_APP_SETTINGS }
+      // 网络暂时失败时保留上次成功加载的品牌配置，避免 Logo 和名称回退闪烁。
     }
     applyTabTitle()
     applyFavicon()
@@ -85,4 +91,31 @@ function escapeXml(value: string): string {
     }
     return entities[character] ?? character
   })
+}
+
+function readCachedPublicSettings(): PublicAppSettings | null {
+  try {
+    const raw = localStorage.getItem(PUBLIC_APP_SETTINGS_CACHE_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<PublicAppSettings>
+    if (typeof value.site_name !== 'string' || !value.site_name.trim()) return null
+    return {
+      site_name: value.site_name.trim(),
+      site_logo_url: typeof value.site_logo_url === 'string' ? value.site_logo_url.trim() : '',
+      relogin_timeout_hours:
+        typeof value.relogin_timeout_hours === 'number' && value.relogin_timeout_hours > 0
+          ? value.relogin_timeout_hours
+          : DEFAULT_PUBLIC_APP_SETTINGS.relogin_timeout_hours
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeCachedPublicSettings(settings: PublicAppSettings): void {
+  try {
+    localStorage.setItem(PUBLIC_APP_SETTINGS_CACHE_KEY, JSON.stringify(settings))
+  } catch {
+    // 隐私模式或配额不足时忽略缓存，不影响线上配置。
+  }
 }

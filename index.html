@@ -2,9 +2,39 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI 图片工场</title>
+    <script>
+      ;(() => {
+        const cacheKey = 'app-public-settings-v1'
+        const fallbackHref = new URL('favicon.svg', document.baseURI).href
+        let cached = null
+        try {
+          cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
+        } catch {
+          cached = null
+        }
+
+        if (cached && typeof cached.site_name === 'string' && cached.site_name.trim()) {
+          document.title = cached.site_name.trim()
+        }
+
+        let iconHref = fallbackHref
+        if (cached && typeof cached.site_logo_url === 'string' && cached.site_logo_url.trim()) {
+          try {
+            iconHref = new URL(cached.site_logo_url.trim(), document.baseURI).href
+          } catch {
+            iconHref = fallbackHref
+          }
+        }
+
+        const icon = document.createElement('link')
+        icon.id = 'app-favicon'
+        icon.rel = 'icon'
+        icon.href = iconHref
+        document.head.appendChild(icon)
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>
