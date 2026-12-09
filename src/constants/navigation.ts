@@ -1,5 +1,5 @@
 export const NAV_TITLES = {
-  globalPatrol: '全局巡检台',
+  globalPatrol: '首页',
   imageGeneration: '图片生成',
   aplusGeneration: 'A+生成',
   videoGeneration: '视频生成',

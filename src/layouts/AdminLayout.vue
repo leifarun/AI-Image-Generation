@@ -140,6 +140,9 @@ const rails = computed(() =>
     ? railDefinitions
     : railDefinitions.filter((item) => !item.adminOnly)
 )
+const bottomRailKeys = new Set(['settings', 'system'])
+const mainRails = computed(() => rails.value.filter((item) => !bottomRailKeys.has(item.key)))
+const bottomRails = computed(() => rails.value.filter((item) => bottomRailKeys.has(item.key)))
 const activeRailKey = ref(railKeyForPath(route.path))
 const isSubmenuOpen = ref(false)
 const activeRail = computed(() => rails.value.find((item) => item.key === activeRailKey.value))
@@ -197,6 +200,7 @@ const topTabs = ref<TopTab[]>(loadTopTabs())
 function addCurrentTab() {
   const title = route.meta.title as string | undefined
   if (!title || route.meta.public) return
+  if (route.path === HOME_TAB.path) return
   const path = route.fullPath
   const routeKey = String(route.name ?? path)
   const existingByKey = topTabs.value.find(
@@ -241,32 +245,54 @@ function openTopTab(tab: TopTab) {
 }
 
 const draggedTabPath = ref<string | null>(null)
+const draggedTabIndex = ref<number | null>(null)
+const dragOverIndex = ref<number | null>(null)
 
-function handleTabDragStart(event: DragEvent, tab: TopTab) {
+function handleTabDragStart(event: DragEvent, tab: TopTab, index: number) {
   if (!tab.closable) {
     event.preventDefault()
     return
   }
   draggedTabPath.value = tab.path
+  draggedTabIndex.value = index
+  dragOverIndex.value = null
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', tab.path)
+    event.dataTransfer.setDragImage(event.currentTarget as Element, 24, 16)
   }
+}
+
+function handleTabDragOver(event: DragEvent, index: number) {
+  if (draggedTabIndex.value === null || index === 0) return
+  const target = event.currentTarget as HTMLElement
+  const rect = target.getBoundingClientRect()
+  const insertIndex = event.clientX > rect.left + rect.width / 2 ? index + 1 : index
+  dragOverIndex.value = Math.max(1, insertIndex)
 }
 
 function handleTabDrop(event: DragEvent, target: TopTab) {
   event.preventDefault()
   if (!target.closable || !draggedTabPath.value) return
-  const fromIndex = topTabs.value.findIndex((tab) => tab.path === draggedTabPath.value)
-  const toIndex = topTabs.value.findIndex((tab) => tab.path === target.path)
-  if (fromIndex <= 0 || toIndex <= 0 || fromIndex === toIndex) return
+  const fromIndex =
+    draggedTabIndex.value ??
+    topTabs.value.findIndex((tab) => tab.path === draggedTabPath.value)
+  const targetIndex = topTabs.value.findIndex((tab) => tab.path === target.path)
+  let insertIndex = dragOverIndex.value ?? targetIndex
+  if (fromIndex <= 0 || insertIndex <= 0) return
+  if (fromIndex < insertIndex) insertIndex -= 1
+  if (fromIndex === insertIndex) return
   const [moving] = topTabs.value.splice(fromIndex, 1)
-  topTabs.value.splice(toIndex, 0, moving)
+  topTabs.value.splice(insertIndex, 0, moving)
   draggedTabPath.value = null
+  draggedTabIndex.value = null
+  dragOverIndex.value = null
 }
 
 function handleTabDragEnd() {
   draggedTabPath.value = null
+  draggedTabIndex.value = null
+  dragOverIndex.value = null
 }
 
 function openQuickTask() {
@@ -364,13 +390,12 @@ onBeforeUnmount(() => {
       </div>
       <nav class="rail-nav">
         <button
-          v-for="item in rails"
+          v-for="item in mainRails"
           :key="item.key"
           class="rail-item"
           :class="{
             'is-active': activeRail?.key === item.key,
-            'is-disabled': item.disabled,
-            'is-bottom': item.key === 'system'
+            'is-disabled': item.disabled
           }"
           :disabled="item.disabled"
           @click="selectRail(item)"
@@ -379,6 +404,18 @@ onBeforeUnmount(() => {
           <span class="rail-label">{{ item.title }}</span>
         </button>
       </nav>
+      <div v-if="bottomRails.length" class="rail-bottom">
+        <button
+          v-for="item in bottomRails"
+          :key="item.key"
+          class="rail-item"
+          :class="{ 'is-active': activeRail?.key === item.key }"
+          @click="selectRail(item)"
+        >
+          <el-icon class="rail-icon"><component :is="item.icon" /></el-icon>
+          <span class="rail-label">{{ item.title }}</span>
+        </button>
+      </div>
     </aside>
 
     <div
@@ -415,31 +452,36 @@ onBeforeUnmount(() => {
     <div class="main-area">
       <header class="top-tabbar">
         <div class="tabs-view">
-          <button
-            v-for="tab in topTabs"
-            :key="tab.path"
-            class="top-tab"
-            :class="{
-              'is-active': route.fullPath === tab.path,
-              'can-drag': tab.closable,
-              'is-dragging': draggedTabPath === tab.path
-            }"
-            :draggable="tab.closable"
-            @dragstart="handleTabDragStart($event, tab)"
-            @dragover.prevent
-            @drop="handleTabDrop($event, tab)"
-            @dragend="handleTabDragEnd"
-            @click="openTopTab(tab)"
-          >
-            <span class="top-tab-title">{{ tab.title }}</span>
-            <el-icon
-              v-if="tab.closable"
-              class="top-tab-close"
-              @click.stop="closeTopTab(tab)"
+          <TransitionGroup name="tab-list" tag="div" class="tabs-track">
+            <button
+              v-for="(tab, index) in topTabs"
+              :key="tab.path"
+              class="top-tab"
+              :class="{
+                'is-active': route.fullPath === tab.path,
+                'can-drag': tab.closable,
+                'is-dragging': draggedTabPath === tab.path,
+                'is-drop-before': dragOverIndex === index && draggedTabPath !== tab.path,
+                'is-drop-after':
+                  dragOverIndex === topTabs.length && index === topTabs.length - 1
+              }"
+              :draggable="tab.closable"
+              @dragstart="handleTabDragStart($event, tab, index)"
+              @dragover.prevent="handleTabDragOver($event, index)"
+              @drop="handleTabDrop($event, tab)"
+              @dragend="handleTabDragEnd"
+              @click="openTopTab(tab)"
             >
-              <Close />
-            </el-icon>
-          </button>
+              <span class="top-tab-title">{{ tab.title }}</span>
+              <el-icon
+                v-if="tab.closable"
+                class="top-tab-close"
+                @click.stop="closeTopTab(tab)"
+              >
+                <Close />
+              </el-icon>
+            </button>
+          </TransitionGroup>
           <button class="add-tab-button" title="新建产品" @click="openQuickTask">
             <el-icon><Plus /></el-icon>
           </button>
@@ -526,6 +568,14 @@ onBeforeUnmount(() => {
   overflow-y: auto;
 }
 
+.rail-bottom {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: #14181f;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .rail-item {
   width: 56px;
   height: 64px;
@@ -554,9 +604,6 @@ onBeforeUnmount(() => {
     cursor: not-allowed;
   }
 
-  &.is-bottom {
-    margin-top: auto;
-  }
 }
 
 .rail-icon {
@@ -677,7 +724,16 @@ onBeforeUnmount(() => {
   }
 }
 
+.tabs-track {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 38px;
+  flex-shrink: 0;
+}
+
 .top-tab {
+  position: relative;
   height: 32px;
   min-width: 86px;
   max-width: 180px;
@@ -693,13 +749,40 @@ onBeforeUnmount(() => {
   cursor: pointer;
   font-size: 12px;
   white-space: nowrap;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    opacity 0.16s ease,
+    transform 0.16s ease;
 
   &.can-drag {
     cursor: grab;
   }
 
   &.is-dragging {
-    opacity: 0.45;
+    opacity: 0.38;
+    transform: translateY(2px) scale(0.96);
+  }
+
+  &.is-drop-before::before,
+  &.is-drop-after::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 3px;
+    border-radius: 2px;
+    background: #57a0ff;
+    box-shadow: 0 0 8px rgba(87, 160, 255, 0.75);
+    pointer-events: none;
+  }
+
+  &.is-drop-before::before {
+    left: -2px;
+  }
+
+  &.is-drop-after::after {
+    right: -2px;
   }
 
   &:hover {
@@ -711,6 +794,27 @@ onBeforeUnmount(() => {
     background: #fff;
     color: #303133;
   }
+}
+
+.tab-list-move {
+  transition: transform 0.24s cubic-bezier(0.22, 0.78, 0.3, 1);
+}
+
+.tab-list-enter-active,
+.tab-list-leave-active {
+  transition:
+    opacity 0.16s ease,
+    transform 0.18s ease;
+}
+
+.tab-list-enter-from,
+.tab-list-leave-to {
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+}
+
+.tab-list-leave-active {
+  position: absolute;
 }
 
 .top-tab-title {
