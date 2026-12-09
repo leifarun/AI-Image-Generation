@@ -18,6 +18,8 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- Supabase Auth 源码确认默认全局退出会在远端请求返回后才删除会话，期间的快速重新登录确实可能被随后返回的旧退出流程清除。
+- GitHub Actions Run #203 与 GitHub Pages 部署成功。
 
 ## [0.1.188] - 2026-12-09
 
