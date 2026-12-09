@@ -33,6 +33,7 @@ export const useUserStore = defineStore(
   () => {
     const user = ref<SessionUser | null>(null)
     let authSyncVersion = 0
+    let loginCompletedAt = 0
 
     const isAuthenticated = computed(() => user.value !== null)
     const role = computed<Role | null>(() => user.value?.role ?? null)
@@ -102,6 +103,7 @@ export const useUserStore = defineStore(
       if (data.user) {
         const profile = await syncProfile(data.user)
         user.value = profile
+        loginCompletedAt = Date.now()
         localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
       }
     }
@@ -165,8 +167,13 @@ export const useUserStore = defineStore(
 
     function clearUser(): void {
       authSyncVersion += 1
+      loginCompletedAt = 0
       user.value = null
       localStorage.removeItem(LOGIN_STARTED_AT_KEY)
+    }
+
+    function wasAuthenticatedRecently(windowMs = 5000): boolean {
+      return loginCompletedAt > 0 && Date.now() - loginCompletedAt < windowMs
     }
 
     /** 校验当前设备是否仍持有 Supabase 登录会话。 */
@@ -195,7 +202,8 @@ export const useUserStore = defineStore(
       applySession,
       logout,
       clearUser,
-      hasLiveSession
+      hasLiveSession,
+      wasAuthenticatedRecently
     }
   }
 )
