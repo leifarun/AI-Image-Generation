@@ -47,17 +47,26 @@ const userStore = useUserStore()
 if (isSupabaseConfigured && supabase) {
   await userStore.restoreSession()
   supabase.auth.onAuthStateChange((event, session) => {
-    userStore.applySession(session)
     if (event === 'SIGNED_OUT') {
-      localStorage.removeItem('app-top-tabs')
-      const current = router.currentRoute.value
-      if (!current.meta.public) {
-        void router.replace({
-          name: 'login',
-          query: { redirect: current.fullPath }
+      // 快速切换账号时，旧会话的退出事件可能晚于新登录事件到达。
+      // 延迟确认当前真实会话，避免把刚建立的新账号会话再次清掉。
+      setTimeout(() => {
+        void userStore.hasLiveSession(0).then((hasSession) => {
+          if (hasSession) return
+          userStore.clearUser()
+          localStorage.removeItem('app-top-tabs')
+          const current = router.currentRoute.value
+          if (!current.meta.public) {
+            void router.replace({
+              name: 'login',
+              query: { redirect: current.fullPath }
+            })
+          }
         })
-      }
+      }, 300)
+      return
     }
+    userStore.applySession(session)
   })
 }
 

@@ -150,9 +150,7 @@ export const useUserStore = defineStore(
     }
 
     async function logout(): Promise<void> {
-      authSyncVersion += 1
-      user.value = null
-      localStorage.removeItem(LOGIN_STARTED_AT_KEY)
+      clearUser()
       if (isSupabaseConfigured) {
         try {
           const { error } = await requireSupabase().auth.signOut({ scope: 'local' })
@@ -165,6 +163,12 @@ export const useUserStore = defineStore(
           console.warn('[logout] 清理本地登录会话失败:', e)
         }
       }
+    }
+
+    function clearUser(): void {
+      authSyncVersion += 1
+      user.value = null
+      localStorage.removeItem(LOGIN_STARTED_AT_KEY)
     }
 
     /** 校验当前设备是否仍持有 Supabase 登录会话。 */
@@ -192,6 +196,7 @@ export const useUserStore = defineStore(
       restoreSession,
       applySession,
       logout,
+      clearUser,
       hasLiveSession
     }
   }
