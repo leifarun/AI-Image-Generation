@@ -214,11 +214,11 @@ begin
   where key = 'position_monthly_quotas'
   limit 1;
 
-  select coalesce(sum(amount), 0)
+  select coalesce(sum(qp.amount), 0)
   into v_extra
-  from public.quota_packs
-  where user_id = p_user_id
-    and period_month = v_month;
+  from public.quota_packs qp
+  where qp.user_id = p_user_id
+    and qp.period_month = v_month;
 
   v_month_start := v_month::timestamp at time zone 'Asia/Shanghai';
   v_next_month := (v_month + interval '1 month')::timestamp at time zone 'Asia/Shanghai';
