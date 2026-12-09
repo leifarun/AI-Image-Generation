@@ -21,6 +21,9 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #195 与 GitHub Pages 部署成功。
+- 设置页桌面视口确认“网站展示”只保留两个配置项。
+- 图片 URL、本地上传、保存后刷新持久化、侧栏 Logo、登录页 Logo 与 favicon 同步均通过实测。
 
 ## [0.1.184] - 2026-12-09
 
