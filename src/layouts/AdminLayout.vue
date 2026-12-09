@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -11,9 +11,12 @@ import {
   Plus,
   QuestionFilled,
   Setting,
-  User
+  SwitchButton,
+  User,
+  UserFilled
 } from '@element-plus/icons-vue'
 import { NAV_TITLES } from '@/constants/navigation'
+import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
 interface MenuItem {
@@ -47,8 +50,10 @@ interface TopTab {
 
 const route = useRoute()
 const router = useRouter()
+const appStore = useAppStore()
 const userStore = useUserStore()
 const companyLogoUrl = `${import.meta.env.BASE_URL}company-logo.png`
+const resolvedLogoUrl = computed(() => appStore.siteLogoUrl || companyLogoUrl)
 
 const railDefinitions: RailEntry[] = [
   {
@@ -110,6 +115,13 @@ const railDefinitions: RailEntry[] = [
         ]
       }
     ]
+  },
+  {
+    key: 'system',
+    title: NAV_TITLES.systemSettings,
+    path: '/settings/system',
+    icon: Setting,
+    adminOnly: true
   }
 ]
 
@@ -118,6 +130,7 @@ function railKeyForPath(path: string): string {
   if (path.startsWith('/products') || path.startsWith('/tasks')) return 'tasks'
   if (path.startsWith('/sop-templates')) return 'sop-templates'
   if (path.startsWith('/settings/staff')) return 'staff'
+  if (path.startsWith('/settings/system')) return 'system'
   if (path.startsWith('/settings')) return 'settings'
   return 'tasks'
 }
@@ -129,9 +142,7 @@ const rails = computed(() =>
 )
 const activeRailKey = ref(railKeyForPath(route.path))
 const isSubmenuOpen = ref(false)
-const activeRail = computed(
-  () => rails.value.find((item) => item.key === activeRailKey.value) ?? rails.value[0]
-)
+const activeRail = computed(() => rails.value.find((item) => item.key === activeRailKey.value))
 const activeGroups = computed(() => activeRail.value?.groups ?? [])
 
 watch(
@@ -302,6 +313,10 @@ function isActiveMenuItem(item: MenuItem): boolean {
 }
 
 async function handleCommand(command: string) {
+  if (command === 'account') {
+    router.push('/account')
+    return
+  }
   if (command === 'logout') {
     await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
     localStorage.removeItem('app-top-tabs')
@@ -309,13 +324,43 @@ async function handleCommand(command: string) {
     router.push('/login')
   }
 }
+
+let reloginTimer: ReturnType<typeof setInterval> | null = null
+
+function checkReloginTimeout() {
+  const startedAt = Number(localStorage.getItem('app-login-started-at') || 0)
+  const timeoutHours = appStore.reloginTimeoutHours
+  if (!startedAt || !Number.isFinite(timeoutHours) || timeoutHours <= 0) return
+  if (Date.now() - startedAt < timeoutHours * 60 * 60 * 1000) return
+
+  userStore.logout()
+  ElMessage.warning('登录状态已超过系统设置的有效时长，请重新登录')
+  void router.replace({ name: 'login', query: { redirect: route.fullPath } })
+}
+
+watch(
+  [() => route.meta.title, () => appStore.siteTabTitle],
+  ([title]) => {
+    appStore.applyTabTitle(typeof title === 'string' ? title : undefined)
+  },
+  { immediate: true }
+)
+
+onMounted(() => {
+  checkReloginTimeout()
+  reloginTimer = setInterval(checkReloginTimeout, 60_000)
+})
+
+onBeforeUnmount(() => {
+  if (reloginTimer) clearInterval(reloginTimer)
+})
 </script>
 
 <template>
   <div class="admin-layout">
     <aside class="sidebar-rail">
       <div class="rail-logo">
-        <img :src="companyLogoUrl" alt="公司 Logo" class="logo-image" />
+        <img :src="resolvedLogoUrl" :alt="appStore.siteName" class="logo-image" />
       </div>
       <nav class="rail-nav">
         <button
@@ -324,7 +369,8 @@ async function handleCommand(command: string) {
           class="rail-item"
           :class="{
             'is-active': activeRail?.key === item.key,
-            'is-disabled': item.disabled
+            'is-disabled': item.disabled,
+            'is-bottom': item.key === 'system'
           }"
           :disabled="item.disabled"
           @click="selectRail(item)"
@@ -416,7 +462,8 @@ async function handleCommand(command: string) {
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="account" :icon="UserFilled">账号中心</el-dropdown-item>
+                <el-dropdown-item command="logout" :icon="SwitchButton" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -474,6 +521,8 @@ async function handleCommand(command: string) {
 
 .rail-nav {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
 }
 
@@ -503,6 +552,10 @@ async function handleCommand(command: string) {
   &.is-disabled {
     color: #7d8794;
     cursor: not-allowed;
+  }
+
+  &.is-bottom {
+    margin-top: auto;
   }
 }
 

@@ -6,5 +6,7 @@ export const NAV_TITLES = {
   productManagement: '产品管理',
   imageTemplates: '图片指令模板',
   staffAccounts: '员工账号',
-  imageSettings: '图片配置'
+  imageSettings: '图片配置',
+  systemSettings: '系统设置',
+  accountCenter: '账号中心'
 } as const

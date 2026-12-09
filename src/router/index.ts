@@ -83,10 +83,22 @@ const router = createRouter({
           meta: { title: NAV_TITLES.staffAccounts, requiresAdmin: true }
         },
         {
+          path: 'settings/system',
+          name: 'system-management',
+          component: () => import('@/views/SystemManagementView.vue'),
+          meta: { title: NAV_TITLES.systemSettings, requiresAdmin: true }
+        },
+        {
           path: 'settings/general',
           name: 'system-settings',
           component: () => import('@/views/SystemSettingsView.vue'),
           meta: { title: NAV_TITLES.imageSettings, requiresAdmin: true }
+        },
+        {
+          path: 'account',
+          name: 'account-center',
+          component: () => import('@/views/AccountCenterView.vue'),
+          meta: { title: NAV_TITLES.accountCenter }
         }
       ]
     },

@@ -17,6 +17,25 @@ export interface SystemSettings {
   auto_delete_days: number
 }
 
+export interface PositionMonthlyQuotas {
+  super_admin: number
+  manager: number
+  team_leader: number
+  operator: number
+}
+
+export interface PublicAppSettings {
+  site_name: string
+  site_tab_title: string
+  site_logo_url: string
+  site_logo_text: string
+  relogin_timeout_hours: number
+}
+
+export interface SystemManagementSettings extends PublicAppSettings {
+  position_monthly_quotas: PositionMonthlyQuotas
+}
+
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   max_concurrent_tasks: 2,
   default_doubao_model: FALLBACK_DOUBAO_MODEL_ID,
@@ -31,6 +50,21 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   max_competitor_images: 9,
   reference_image_limit: 10,
   auto_delete_days: 30
+}
+
+export const DEFAULT_POSITION_QUOTAS: PositionMonthlyQuotas = {
+  super_admin: 2000,
+  manager: 1000,
+  team_leader: 500,
+  operator: 200
+}
+
+export const DEFAULT_PUBLIC_APP_SETTINGS: PublicAppSettings = {
+  site_name: 'AI 图片工场',
+  site_tab_title: 'AI 图片工场',
+  site_logo_url: '',
+  site_logo_text: 'AI',
+  relogin_timeout_hours: 12
 }
 
 interface SettingRow {
@@ -230,6 +264,128 @@ export async function saveSystemSettings(settings: SystemSettings): Promise<void
       .select('key')
     if (error) throw new Error(`${key} 保存失败：${error.message}`)
     if (!data?.length) throw new Error(`系统设置缺少 ${key} 记录，请联系开发人员补建`)
+  }
+}
+
+/** 所有登录用户都可读取的安全站点配置，不包含运行或密钥信息。 */
+export async function fetchPublicAppSettings(): Promise<PublicAppSettings> {
+  const supabase = requireSupabase()
+  const { data, error } = await supabase.rpc('get_app_public_settings')
+  if (error || !data) return { ...DEFAULT_PUBLIC_APP_SETTINGS }
+  const source = data as Record<string, unknown>
+  return {
+    site_name:
+      typeof source.site_name === 'string' && source.site_name.trim()
+        ? source.site_name.trim()
+        : DEFAULT_PUBLIC_APP_SETTINGS.site_name,
+    site_tab_title:
+      typeof source.site_tab_title === 'string' && source.site_tab_title.trim()
+        ? source.site_tab_title.trim()
+        : DEFAULT_PUBLIC_APP_SETTINGS.site_tab_title,
+    site_logo_url: typeof source.site_logo_url === 'string' ? source.site_logo_url.trim() : '',
+    site_logo_text:
+      typeof source.site_logo_text === 'string' && source.site_logo_text.trim()
+        ? source.site_logo_text.trim()
+        : DEFAULT_PUBLIC_APP_SETTINGS.site_logo_text,
+    relogin_timeout_hours: toNumberInRange(
+      source.relogin_timeout_hours,
+      1,
+      168,
+      DEFAULT_PUBLIC_APP_SETTINGS.relogin_timeout_hours
+    )
+  }
+}
+
+/** 管理员读取系统管理页配置。 */
+export async function fetchSystemManagementSettings(): Promise<SystemManagementSettings> {
+  const supabase = requireSupabase()
+  const { data, error } = await supabase
+    .from('system_settings')
+    .select('key,value')
+    .in('key', [
+      'site_name',
+      'site_tab_title',
+      'site_logo_url',
+      'site_logo_text',
+      'relogin_timeout_hours',
+      'position_monthly_quotas'
+    ])
+  if (error) throw new Error(error.message)
+
+  const values = Object.fromEntries(
+    ((data ?? []) as SettingRow[]).map((row) => [row.key, row.value])
+  )
+  const rawQuotas = (values.position_monthly_quotas ?? {}) as Record<string, unknown>
+  const quotas: PositionMonthlyQuotas = {
+    super_admin: toNumberInRange(
+      rawQuotas.super_admin,
+      0,
+      1000000,
+      DEFAULT_POSITION_QUOTAS.super_admin
+    ),
+    manager: toNumberInRange(
+      rawQuotas.manager,
+      0,
+      1000000,
+      DEFAULT_POSITION_QUOTAS.manager
+    ),
+    team_leader: toNumberInRange(
+      rawQuotas.team_leader,
+      0,
+      1000000,
+      DEFAULT_POSITION_QUOTAS.team_leader
+    ),
+    operator: toNumberInRange(
+      rawQuotas.operator,
+      0,
+      1000000,
+      DEFAULT_POSITION_QUOTAS.operator
+    )
+  }
+  return {
+    site_name: String(values.site_name ?? DEFAULT_PUBLIC_APP_SETTINGS.site_name).trim(),
+    site_tab_title: String(
+      values.site_tab_title ?? DEFAULT_PUBLIC_APP_SETTINGS.site_tab_title
+    ).trim(),
+    site_logo_url: String(values.site_logo_url ?? '').trim(),
+    site_logo_text: String(
+      values.site_logo_text ?? DEFAULT_PUBLIC_APP_SETTINGS.site_logo_text
+    ).trim(),
+    relogin_timeout_hours: toNumberInRange(
+      values.relogin_timeout_hours,
+      1,
+      168,
+      DEFAULT_PUBLIC_APP_SETTINGS.relogin_timeout_hours
+    ),
+    position_monthly_quotas: quotas
+  }
+}
+
+/** 保存站点信息、登录时长与各职位月度额度。 */
+export async function saveSystemManagementSettings(
+  settings: SystemManagementSettings
+): Promise<void> {
+  const supabase = requireSupabase()
+  if (!settings.site_name.trim()) throw new Error('网站名称不能为空')
+  if (!settings.site_tab_title.trim()) throw new Error('网页标签名称不能为空')
+  if (!settings.site_logo_text.trim()) throw new Error('Logo 标识不能为空')
+
+  const entries: Array<[string, unknown]> = [
+    ['site_name', settings.site_name.trim()],
+    ['site_tab_title', settings.site_tab_title.trim()],
+    ['site_logo_url', settings.site_logo_url.trim()],
+    ['site_logo_text', settings.site_logo_text.trim()],
+    ['relogin_timeout_hours', settings.relogin_timeout_hours],
+    ['position_monthly_quotas', settings.position_monthly_quotas]
+  ]
+  for (const [key, value] of entries) {
+    const { data, error } = await supabase
+      .from('system_settings')
+      .update({ value, updated_at: new Date().toISOString() })
+      .eq('key', key)
+      .select('key')
+    if (error) throw new Error(`${key} 保存失败：${error.message}`)
+    if (!data?.length) throw new Error(`系统设置缺少 ${key} 记录，请先执行 0069 迁移`)
   }
 }
 

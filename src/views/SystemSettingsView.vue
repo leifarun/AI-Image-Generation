@@ -65,7 +65,7 @@ onMounted(load)
     <el-card shadow="never">
       <template #header>
         <div class="card-head">
-          <span>系统设置（管理员专属）</span>
+          <span>图片配置（管理员专属）</span>
           <el-button type="primary" :loading="saving" @click="handleSave">保存设置</el-button>
         </div>
       </template>

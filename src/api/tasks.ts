@@ -171,6 +171,7 @@ export interface CreateTaskInput {
   brand_name?: string
   product_bullets?: string[]
   product_images?: string[]
+  estimated_cost?: number
 }
 
 /** 新建任务：初始状态 pending_fetch，提交人自动取当前登录用户；image_count 由模板决定 */
@@ -223,6 +224,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
       brand_name: brandName || null,
       product_bullets: productBullets.length ? productBullets : null,
       product_images: productImages.length ? productImages : null,
+      estimated_cost: Math.max(0, Number(input.estimated_cost ?? 0)),
       status: imageRequested && hasManualProductData ? 'queued' : 'pending_fetch',
       fetch_mode: hasManualProductData ? 'manual' : 'auto'
     })

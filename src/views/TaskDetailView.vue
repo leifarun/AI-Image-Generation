@@ -31,6 +31,7 @@ import {
   fetchReferenceImageLimit,
   fetchSupportedMarketplaces
 } from '@/api/settings'
+import { fetchAccountCenter } from '@/api/account'
 import { useUserStore } from '@/stores/user'
 import {
   diffMs,
@@ -141,6 +142,7 @@ const maxCompetitorImages = ref(9)
 const outputWidth = ref(1600)
 const outputHeight = ref(1600)
 const supportedMarketplaces = ref<string[]>([])
+const remainingQuota = ref<number | null>(null)
 
 const createForm = reactive({
   msku: '',
@@ -485,9 +487,10 @@ async function initializeCreate() {
     fetchSupportedMarketplaces(),
     fetchMaxCompetitorImages(),
     fetchReferenceImageLimit(),
-    fetchOutputResolution()
+    fetchOutputResolution(),
+    fetchAccountCenter()
   ])
-  const [model, marketplaces, competitorLimit, refLimit, resolution] = results
+  const [model, marketplaces, competitorLimit, refLimit, resolution, accountInfo] = results
   if (model.status === 'fulfilled') createForm.model = model.value
   if (marketplaces.status === 'fulfilled') {
     supportedMarketplaces.value = marketplaces.value
@@ -502,6 +505,9 @@ async function initializeCreate() {
   if (resolution.status === 'fulfilled') {
     outputWidth.value = resolution.value.width
     outputHeight.value = resolution.value.height
+  }
+  if (accountInfo.status === 'fulfilled') {
+    remainingQuota.value = Number(accountInfo.value.remaining_quota)
   }
 
   if (!createForm.template_id && parentTemplates.value.length) {
@@ -972,6 +978,27 @@ async function submitCreate() {
     ElMessage.warning(`竞品图片最多 ${maxCompetitorImages.value} 张`)
     return
   }
+  if (
+    hasCostEstimate.value &&
+    remainingQuota.value !== null &&
+    costEstimate.value.totalMax > remainingQuota.value
+  ) {
+    try {
+      await ElMessageBox.confirm(
+        `本月剩余额度 ¥${remainingQuota.value.toFixed(2)}，本次任务预估最高 ¥${costEstimate.value.totalMax.toFixed(2)}。是否前往账号中心申请加量包？`,
+        '额度不足',
+        {
+          confirmButtonText: '前往账号中心',
+          cancelButtonText: '暂不提交',
+          type: 'warning'
+        }
+      )
+      await router.push('/account')
+    } catch {
+      // 用户留在当前页面继续修改
+    }
+    return
+  }
 
   try {
     const mskuExists = await checkMskuExists(createForm.msku)
@@ -1004,6 +1031,7 @@ async function submitCreate() {
       subtemplate_models: modelsPayload(),
       subtemplate_reference_images: referenceImagesPayload(),
       model: createForm.model,
+      estimated_cost: hasCostEstimate.value ? costEstimate.value.totalMax : 0,
       ...product
     })
     ElMessage.success(isProductCreate.value ? '产品已创建' : '任务已提交')
@@ -1331,6 +1359,13 @@ onBeforeUnmount(() => {
                 <el-tag v-if="hasCostEstimate" size="small" type="info" effect="plain">
                   {{ costModelLabel }}
                 </el-tag>
+              </div>
+              <div
+                v-if="remainingQuota !== null"
+                class="limit-hint"
+                :class="{ danger: hasCostEstimate && costEstimate.totalMax > remainingQuota }"
+              >
+                本月剩余额度 ¥{{ remainingQuota.toFixed(2) }}
               </div>
             </el-form-item>
           </el-col>

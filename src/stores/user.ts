@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { isSupabaseConfigured, requireSupabase } from '@/api/supabase'
+import type { StaffPosition } from '@/constants/account'
 import type { User } from '@supabase/supabase-js'
 
 export type Role = 'admin' | 'operator'
@@ -10,14 +11,22 @@ export interface SessionUser {
   email: string
   name: string
   role: Role
+  position: StaffPosition
+  department: string | null
+  work_group: string | null
 }
 
 interface ProfileRow {
   id: string
   name: string
   role: Role
+  position: StaffPosition
+  department: string | null
+  work_group: string | null
   status: 'active' | 'disabled'
 }
+
+const LOGIN_STARTED_AT_KEY = 'app-login-started-at'
 
 export const useUserStore = defineStore(
   'user',
@@ -33,7 +42,7 @@ export const useUserStore = defineStore(
       const supabase = requireSupabase()
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, name, role, status')
+        .select('id, name, role, position, department, work_group, status')
         .eq('id', authUser.id)
         .single<ProfileRow>()
 
@@ -49,7 +58,10 @@ export const useUserStore = defineStore(
         id: data.id,
         email: authUser.email ?? '',
         name: data.name || authUser.email?.split('@')[0] || '',
-        role: data.role
+        role: data.role,
+        position: data.position,
+        department: data.department,
+        work_group: data.work_group
       }
     }
 
@@ -76,6 +88,7 @@ export const useUserStore = defineStore(
       if (error) throw new Error('登录名或密码错误')
       if (data.user) {
         user.value = await fetchProfile(data.user)
+        localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
       }
     }
 
@@ -93,6 +106,9 @@ export const useUserStore = defineStore(
       if (result.data.session?.user) {
         try {
           user.value = await fetchProfile(result.data.session.user)
+          if (!localStorage.getItem(LOGIN_STARTED_AT_KEY)) {
+            localStorage.setItem(LOGIN_STARTED_AT_KEY, String(Date.now()))
+          }
         } catch (e) {
           // 资料异常时清理本地残留会话
           user.value = null
@@ -123,6 +139,7 @@ export const useUserStore = defineStore(
 
     function logout() {
       user.value = null
+      localStorage.removeItem(LOGIN_STARTED_AT_KEY)
       if (isSupabaseConfigured) {
         void requireSupabase().auth.signOut()
       }

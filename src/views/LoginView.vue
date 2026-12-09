@@ -2,11 +2,13 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { isSupabaseConfigured } from '@/api/supabase'
 
 const route = useRoute()
 const router = useRouter()
+const appStore = useAppStore()
 const userStore = useUserStore()
 
 const formRef = ref()
@@ -27,6 +29,7 @@ async function handleLogin() {
   try {
     await userStore.login(form.loginId, form.password)
     ElMessage.success('登录成功')
+    appStore.applyTabTitle('登录')
     router.push((route.query.redirect as string) || '/')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '登录失败')
@@ -40,8 +43,16 @@ async function handleLogin() {
   <div class="login-page">
     <div class="login-card">
       <div class="login-head">
-        <span class="logo-badge">AI</span>
-        <h1>AI 图片工场</h1>
+        <span class="logo-badge">
+          <img
+            v-if="appStore.siteLogoUrl"
+            :src="appStore.siteLogoUrl"
+            :alt="appStore.siteName"
+            class="login-logo-image"
+          />
+          <template v-else>{{ appStore.siteLogoText }}</template>
+        </span>
+        <h1>{{ appStore.siteName }}</h1>
         <p class="sub">内部系统 · 未开放注册</p>
       </div>
 
@@ -100,6 +111,13 @@ async function handleLogin() {
         font-weight: 600;
         align-items: center;
         justify-content: center;
+        overflow: hidden;
+      }
+
+      .login-logo-image {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
       }
 
       h1 {

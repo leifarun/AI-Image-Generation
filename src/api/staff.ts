@@ -1,4 +1,5 @@
 import { requireSupabase } from '@/api/supabase'
+import type { StaffPosition } from '@/constants/account'
 
 export type StaffRole = 'admin' | 'operator'
 export type StaffStatus = 'active' | 'disabled'
@@ -8,24 +9,35 @@ export interface StaffRow {
   name: string
   login_id: string
   role: StaffRole
+  position?: StaffPosition
+  department: string | null
+  work_group: string | null
   status: StaffStatus
   created_at: string
   updated_at: string
   last_sign_in_at: string | null
+  monthly_quota?: number
+  extra_quota?: number
+  used_quota?: number
+  remaining_quota?: number
 }
 
 export interface CreateStaffInput {
   name: string
   loginId: string
   password: string
-  role: StaffRole
+  position: StaffPosition
+  department: string | null
+  workGroup: string | null
 }
 
 export interface UpdateStaffInput {
   userId: string
   name: string
   loginId: string
-  role: StaffRole
+  position: StaffPosition
+  department: string | null
+  workGroup: string | null
   status: StaffStatus
 }
 
@@ -64,11 +76,19 @@ async function invokeStaffAction<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export async function createStaff(input: CreateStaffInput): Promise<{ userId: string }> {
-  return invokeStaffAction({ action: 'create', ...input })
+  return invokeStaffAction({
+    action: 'create',
+    ...input,
+    role: input.position === 'super_admin' ? 'admin' : 'operator'
+  })
 }
 
 export async function updateStaff(input: UpdateStaffInput): Promise<{ userId: string }> {
-  return invokeStaffAction({ action: 'update', ...input })
+  return invokeStaffAction({
+    action: 'update',
+    ...input,
+    role: input.position === 'super_admin' ? 'admin' : 'operator'
+  })
 }
 
 export async function resetStaffPassword(userId: string, password: string): Promise<{ userId: string }> {

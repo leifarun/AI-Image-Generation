@@ -7,6 +7,7 @@ import VxeUITable from 'vxe-table'
 import 'vxe-table/lib/style.css'
 import App from './App.vue'
 import router from './router'
+import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { isSupabaseConfigured, supabase } from '@/api/supabase'
 import { registerGlobalComponents } from '@/components/index'
@@ -34,6 +35,12 @@ app.config.errorHandler = (err, _instance, info) => {
 const pinia = createPinia()
 pinia.use(piniaPluginPersistedstate)
 app.use(pinia)
+
+const appStore = useAppStore()
+await appStore.loadPublicSettings()
+router.afterEach((to) => {
+  appStore.applyTabTitle(typeof to.meta.title === 'string' ? to.meta.title : undefined)
+})
 
 // 接通 Supabase 后：先恢复已有会话，再订阅登录状态变化，最后挂载
 const userStore = useUserStore()

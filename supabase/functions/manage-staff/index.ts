@@ -23,6 +23,9 @@ interface ProfileRow {
   name: string
   login_id: string
   role: 'admin' | 'operator'
+  job_position: 'super_admin' | 'manager' | 'team_leader' | 'operator'
+  department: string | null
+  work_group: string | null
   status: 'active' | 'disabled'
 }
 
@@ -32,7 +35,9 @@ interface RequestBody {
   name?: string
   loginId?: string
   password?: string
-  role?: 'admin' | 'operator'
+  position?: 'super_admin' | 'manager' | 'team_leader' | 'operator'
+  department?: string | null
+  workGroup?: string | null
   status?: 'active' | 'disabled'
 }
 
@@ -79,12 +84,12 @@ async function requireAdmin(req: Request): Promise<ProfileRow> {
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('id, name, login_id, role, status')
+    .select('id, name, login_id, role, job_position, department, work_group, status')
     .eq('id', authData.user.id)
     .single()
 
   if (profileError || !profile) throw new Error('账号资料不存在')
-  if (profile.role !== 'admin' || profile.status !== 'active') {
+  if (profile.role !== 'admin' || profile.job_position !== 'super_admin' || profile.status !== 'active') {
     throw new Error('仅启用中的管理员可管理员工账号')
   }
   return profile as ProfileRow
@@ -94,7 +99,13 @@ async function createStaff(body: RequestBody): Promise<Record<string, unknown>> 
   const name = validateName(body.name)
   const loginId = validateLoginId(body.loginId)
   const password = validatePassword(body.password)
-  const role = validateRole(body.role)
+  const position = validatePosition(body.position)
+  const organization = validateOrganization(
+    position,
+    body.department,
+    body.workGroup
+  )
+  const role = roleForPosition(position)
 
   await ensureLoginIdAvailable(loginId)
 
@@ -115,7 +126,15 @@ async function createStaff(body: RequestBody): Promise<Record<string, unknown>> 
 
   const { error: profileError } = await supabase
     .from('profiles')
-    .update({ name, login_id: loginId, role, status: 'active' })
+    .update({
+      name,
+      login_id: loginId,
+      role,
+      job_position: position,
+      department: organization.department,
+      work_group: organization.workGroup,
+      status: 'active'
+    })
     .eq('id', created.user.id)
 
   if (profileError) {
@@ -133,29 +152,47 @@ async function updateStaff(body: RequestBody, requesterId: string): Promise<Reco
   const userId = validateUserId(body.userId)
   const name = validateName(body.name)
   const loginId = validateLoginId(body.loginId)
-  const role = validateRole(body.role)
+  const position = validatePosition(body.position)
+  const organization = validateOrganization(
+    position,
+    body.department,
+    body.workGroup
+  )
+  const role = roleForPosition(position)
   const status = validateStatus(body.status)
 
   const target = await getProfile(userId)
-  if (userId === requesterId && (role !== 'admin' || status !== 'active')) {
-    throw new Error('不能停用自己或将当前账号降为运营')
+  if (userId === requesterId && (position !== 'super_admin' || status !== 'active')) {
+    throw new Error('不能停用自己或取消自己的超级管理员职位')
   }
 
   await ensureLoginIdAvailable(loginId, userId)
 
-  if (target.role === 'admin' && target.status === 'active' && (role !== 'admin' || status !== 'active')) {
+  if (
+    target.job_position === 'super_admin' &&
+    target.status === 'active' &&
+    (position !== 'super_admin' || status !== 'active')
+  ) {
     const { count, error } = await supabase
       .from('profiles')
       .select('id', { count: 'exact', head: true })
-      .eq('role', 'admin')
+      .eq('job_position', 'super_admin')
       .eq('status', 'active')
     if (error) throw new Error(error.message)
-    if ((count ?? 0) <= 1) throw new Error('系统至少需要保留一名启用中的管理员')
+    if ((count ?? 0) <= 1) throw new Error('系统至少需要保留一名启用中的超级管理员')
   }
 
   const { error } = await supabase
     .from('profiles')
-    .update({ name, login_id: loginId, role, status })
+    .update({
+      name,
+      login_id: loginId,
+      role,
+      job_position: position,
+      department: organization.department,
+      work_group: organization.workGroup,
+      status
+    })
     .eq('id', userId)
   if (error) {
     if (/duplicate|unique/i.test(error.message)) throw new Error('登录 ID 已被使用')
@@ -179,7 +216,7 @@ async function resetPassword(body: RequestBody): Promise<Record<string, unknown>
 async function getProfile(userId: string): Promise<ProfileRow> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, name, login_id, role, status')
+    .select('id, name, login_id, role, job_position, department, work_group, status')
     .eq('id', userId)
     .single()
   if (error || !data) throw new Error('员工账号不存在')
@@ -224,9 +261,57 @@ function validatePassword(value: unknown): string {
   return password
 }
 
-function validateRole(value: unknown): 'admin' | 'operator' {
-  if (value !== 'admin' && value !== 'operator') throw new Error('员工角色无效')
+function validatePosition(value: unknown): ProfileRow['job_position'] {
+  if (
+    value !== 'super_admin' &&
+    value !== 'manager' &&
+    value !== 'team_leader' &&
+    value !== 'operator'
+  ) {
+    throw new Error('员工职位无效')
+  }
   return value
+}
+
+function roleForPosition(position: ProfileRow['job_position']): 'admin' | 'operator' {
+  return position === 'super_admin' ? 'admin' : 'operator'
+}
+
+function validateOrganization(
+  position: ProfileRow['job_position'],
+  departmentValue: unknown,
+  workGroupValue: unknown
+): { department: string | null; workGroup: string | null } {
+  const department = String(departmentValue ?? '').trim() || null
+  const workGroup = String(workGroupValue ?? '').trim() || null
+
+  if (department && !['运营一部', '运营二部', '运营三部'].includes(department)) {
+    throw new Error('部门无效')
+  }
+  if (
+    workGroup &&
+    !['1.1组', '1.2组', '2.1组', '3.1组', '3.2组'].includes(workGroup)
+  ) {
+    throw new Error('小组无效')
+  }
+
+  if (position !== 'super_admin' && (!department || !workGroup)) {
+    throw new Error('主管、小组长和运营必须选择部门与小组')
+  }
+
+  const groupsByDepartment: Record<string, string[]> = {
+    运营一部: ['1.1组', '1.2组'],
+    运营二部: ['2.1组'],
+    运营三部: ['3.1组', '3.2组']
+  }
+  if (department && workGroup && !groupsByDepartment[department]?.includes(workGroup)) {
+    throw new Error('小组与部门不匹配')
+  }
+
+  return {
+    department: position === 'super_admin' ? department : department!,
+    workGroup: position === 'super_admin' ? workGroup : workGroup!
+  }
 }
 
 function validateStatus(value: unknown): 'active' | 'disabled' {

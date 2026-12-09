@@ -7,10 +7,17 @@ import {
   fetchStaff,
   resetStaffPassword,
   updateStaff,
-  type StaffRole,
   type StaffRow,
   type StaffStatus
 } from '@/api/staff'
+import {
+  DEPARTMENT_OPTIONS,
+  POSITION_OPTIONS,
+  formatMoney,
+  groupsForDepartment,
+  positionLabel,
+  type StaffPosition
+} from '@/constants/account'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/datetime'
 
@@ -34,7 +41,9 @@ const form = reactive({
   name: '',
   loginId: '',
   password: '',
-  role: 'operator' as StaffRole,
+  position: 'operator' as StaffPosition,
+  department: '运营一部',
+  workGroup: '1.1组',
   status: 'active' as StaffStatus
 })
 
@@ -44,12 +53,16 @@ const filteredRows = computed(() => {
   return rows.value.filter(
     (row) =>
       row.name.toLowerCase().includes(keyword) ||
-      row.login_id.toLowerCase().includes(keyword)
+      row.login_id.toLowerCase().includes(keyword) ||
+      row.department?.toLowerCase().includes(keyword) ||
+      row.work_group?.toLowerCase().includes(keyword) ||
+      positionLabel(row.position).includes(keyword)
   )
 })
 
 const dialogTitle = computed(() => (dialogMode.value === 'create' ? '新增员工账号' : '编辑员工账号'))
 const isEditingSelf = computed(() => dialogMode.value === 'edit' && form.id === userStore.user?.id)
+const availableGroups = computed(() => groupsForDepartment(form.department))
 
 const formRules: FormRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
@@ -64,6 +77,24 @@ const formRules: FormRules = {
   password: [
     { required: true, message: '请设置初始密码', trigger: 'blur' },
     { min: 8, max: 72, message: '密码需为 8~72 个字符', trigger: 'blur' }
+  ],
+  department: [
+    {
+      validator: (_rule, value, callback) => {
+        if (form.position !== 'super_admin' && !value) callback(new Error('请选择部门'))
+        else callback()
+      },
+      trigger: 'change'
+    }
+  ],
+  workGroup: [
+    {
+      validator: (_rule, value, callback) => {
+        if (form.position !== 'super_admin' && !value) callback(new Error('请选择小组'))
+        else callback()
+      },
+      trigger: 'change'
+    }
   ]
 }
 
@@ -122,7 +153,9 @@ function openCreate() {
     name: '',
     loginId: '',
     password: generatePassword(),
-    role: 'operator',
+    position: 'operator',
+    department: '运营一部',
+    workGroup: '1.1组',
     status: 'active'
   })
   dialogVisible.value = true
@@ -137,7 +170,9 @@ function openEdit(source: unknown) {
     name: row.name,
     loginId: row.login_id,
     password: '',
-    role: row.role,
+    position: row.position ?? (row.role === 'admin' ? 'super_admin' : 'operator'),
+    department: row.department ?? '',
+    workGroup: row.work_group ?? '',
     status: row.status
   })
   dialogVisible.value = true
@@ -155,7 +190,9 @@ async function submitForm() {
         name: form.name.trim(),
         loginId: form.loginId.trim(),
         password: form.password,
-        role: form.role
+        position: form.position,
+        department: form.department || null,
+        workGroup: form.workGroup || null
       })
       ElMessage.success('员工账号已创建')
     } else {
@@ -163,7 +200,9 @@ async function submitForm() {
         userId: form.id,
         name: form.name.trim(),
         loginId: form.loginId.trim(),
-        role: form.role,
+        position: form.position,
+        department: form.department || null,
+        workGroup: form.workGroup || null,
         status: form.status
       })
       ElMessage.success('员工资料已更新')
@@ -202,8 +241,17 @@ async function submitReset() {
   }
 }
 
-function roleText(role: StaffRole): string {
-  return role === 'admin' ? '管理员' : '运营'
+function handlePositionChange() {
+  if (form.position === 'super_admin') return
+  if (!form.department) form.department = '运营一部'
+  const groups = groupsForDepartment(form.department)
+  if (!groups.some((group) => group === form.workGroup)) form.workGroup = groups[0] ?? ''
+}
+
+function handleDepartmentChange() {
+  if (form.position === 'super_admin') return
+  const groups = availableGroups.value
+  if (!groups.some((group) => group === form.workGroup)) form.workGroup = groups[0] ?? ''
 }
 
 onMounted(loadData)
@@ -244,11 +292,33 @@ onMounted(loadData)
         </template>
       </el-table-column>
       <el-table-column prop="name" label="姓名" min-width="120" />
-      <el-table-column label="角色" width="100">
+      <el-table-column label="部门" min-width="110">
+        <template #default="{ row }">{{ row.department || '未设置' }}</template>
+      </el-table-column>
+      <el-table-column label="小组" min-width="90">
+        <template #default="{ row }">{{ row.work_group || '未设置' }}</template>
+      </el-table-column>
+      <el-table-column label="职位" width="110">
         <template #default="{ row }">
-          <el-tag :type="row.role === 'admin' ? 'warning' : 'info'" effect="plain">
-            {{ roleText(row.role) }}
+          <el-tag :type="row.position === 'super_admin' ? 'warning' : 'info'" effect="plain">
+            {{ positionLabel(row.position) }}
           </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="月度总额度" width="120" align="right">
+        <template #default="{ row }">{{ formatMoney(row.monthly_quota) }}</template>
+      </el-table-column>
+      <el-table-column label="加量包" width="100" align="right">
+        <template #default="{ row }">{{ formatMoney(row.extra_quota) }}</template>
+      </el-table-column>
+      <el-table-column label="已使用" width="110" align="right">
+        <template #default="{ row }">{{ formatMoney(row.used_quota) }}</template>
+      </el-table-column>
+      <el-table-column label="剩余额度" width="110" align="right">
+        <template #default="{ row }">
+          <span :class="{ 'quota-danger': Number(row.remaining_quota) <= 0 }">
+            {{ formatMoney(row.remaining_quota) }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="100">
@@ -277,7 +347,7 @@ onMounted(loadData)
       </template>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="560px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="720px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="formRules" label-position="top">
         <el-row :gutter="14">
           <el-col :span="12">
@@ -302,10 +372,19 @@ onMounted(loadData)
 
         <el-row :gutter="14">
           <el-col :span="12">
-            <el-form-item label="角色">
-              <el-select v-model="form.role" :disabled="isEditingSelf" class="full-width">
-                <el-option label="运营" value="operator" />
-                <el-option label="管理员" value="admin" />
+            <el-form-item label="职位" prop="position">
+              <el-select
+                v-model="form.position"
+                :disabled="isEditingSelf"
+                class="full-width"
+                @change="handlePositionChange"
+              >
+                <el-option
+                  v-for="item in POSITION_OPTIONS"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
               </el-select>
             </el-form-item>
           </el-col>
@@ -318,9 +397,53 @@ onMounted(loadData)
             </el-form-item>
           </el-col>
         </el-row>
+        <el-row :gutter="14">
+          <el-col :span="12">
+            <el-form-item label="部门" prop="department">
+              <el-select
+                v-model="form.department"
+                clearable
+                :disabled="form.position === 'super_admin'"
+                class="full-width"
+                @change="handleDepartmentChange"
+              >
+                <el-option
+                  v-for="department in DEPARTMENT_OPTIONS"
+                  :key="department"
+                  :label="department"
+                  :value="department"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="小组" prop="workGroup">
+              <el-select
+                v-model="form.workGroup"
+                clearable
+                :disabled="form.position === 'super_admin'"
+                class="full-width"
+              >
+                <el-option
+                  v-for="group in availableGroups"
+                  :key="group"
+                  :label="group"
+                  :value="group"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-alert
+          title="月度额度由职位统一决定，可在“系统设置”中调整；额度不足时员工可在账号中心申请加量包。"
+          type="info"
+          :closable="false"
+          show-icon
+          class="quota-alert"
+        />
         <el-alert
           v-if="isEditingSelf"
-          title="为避免把自己锁在系统外，当前账号不能在这里调整角色或停用。"
+          title="为避免把自己锁在系统外，当前账号不能在这里调整职位或停用。"
           type="info"
           :closable="false"
           show-icon
@@ -416,6 +539,15 @@ onMounted(loadData)
   color: #909399;
   font-size: 12px;
   line-height: 1.6;
+}
+
+.quota-alert {
+  margin-top: 2px;
+}
+
+.quota-danger {
+  color: #f56c6c;
+  font-weight: 600;
 }
 
 .field-tip {
