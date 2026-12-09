@@ -290,18 +290,24 @@ function validateOrganization(
   }
   if (
     workGroup &&
-    !['1.1组', '1.2组', '2.1组', '3.1组', '3.2组'].includes(workGroup)
+    !['1.1组', '1.2组', '2.1组', '2.2组', '3.1组', '3.2组'].includes(workGroup)
   ) {
     throw new Error('小组无效')
   }
 
-  if (position !== 'super_admin' && (!department || !workGroup)) {
-    throw new Error('主管、小组长和运营必须选择部门与小组')
+  if (position !== 'super_admin' && !department) {
+    throw new Error('主管、小组长和运营必须选择部门')
+  }
+  if (
+    (position === 'team_leader' || position === 'operator') &&
+    !workGroup
+  ) {
+    throw new Error('小组长和运营必须选择小组')
   }
 
   const groupsByDepartment: Record<string, string[]> = {
     运营一部: ['1.1组', '1.2组'],
-    运营二部: ['2.1组'],
+    运营二部: ['2.1组', '2.2组'],
     运营三部: ['3.1组', '3.2组']
   }
   if (department && workGroup && !groupsByDepartment[department]?.includes(workGroup)) {
@@ -309,8 +315,11 @@ function validateOrganization(
   }
 
   return {
-    department: position === 'super_admin' ? department : department!,
-    workGroup: position === 'super_admin' ? workGroup : workGroup!
+    department: position === 'super_admin' ? null : department!,
+    workGroup:
+      position === 'super_admin' || position === 'manager'
+        ? null
+        : workGroup!
   }
 }
 

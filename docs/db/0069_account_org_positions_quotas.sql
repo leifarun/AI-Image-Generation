@@ -37,6 +37,15 @@ update public.profiles
 set job_position = case when role = 'admin' then 'super_admin' else 'operator' end
 where job_position is null or btrim(job_position) = '';
 
+update public.profiles
+set department = null,
+    work_group = null
+where job_position = 'super_admin';
+
+update public.profiles
+set work_group = null
+where job_position = 'manager';
+
 alter table public.profiles
   alter column job_position set default 'operator',
   alter column job_position set not null;
@@ -54,7 +63,7 @@ alter table public.profiles
   add constraint profiles_work_group_check
   check (
     work_group is null
-    or work_group in ('1.1组', '1.2组', '2.1组', '3.1组', '3.2组')
+    or work_group in ('1.1组', '1.2组', '2.1组', '2.2组', '3.1组', '3.2组')
   );
 
 alter table public.profiles drop constraint if exists profiles_position_check;
@@ -74,7 +83,7 @@ alter table public.profiles
 comment on column public.profiles.job_position is
   '对外职位：super_admin 超级管理员 / manager 主管 / team_leader 小组长 / operator 运营';
 comment on column public.profiles.department is '所属部门：运营一部 / 运营二部 / 运营三部';
-comment on column public.profiles.work_group is '所属小组：1.1组 / 1.2组 / 2.1组 / 3.1组 / 3.2组';
+comment on column public.profiles.work_group is '所属小组：1.1组 / 1.2组 / 2.1组 / 2.2组 / 3.1组 / 3.2组';
 
 -- 员工资料只允许本人或管理员读取；新增字段仅由管理员 Edge Function 维护。
 revoke update on public.profiles from authenticated, anon;

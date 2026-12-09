@@ -15,6 +15,8 @@ import {
   POSITION_OPTIONS,
   formatMoney,
   groupsForDepartment,
+  positionNeedsDepartment,
+  positionNeedsWorkGroup,
   positionLabel,
   type StaffPosition
 } from '@/constants/account'
@@ -81,7 +83,7 @@ const formRules: FormRules = {
   department: [
     {
       validator: (_rule, value, callback) => {
-        if (form.position !== 'super_admin' && !value) callback(new Error('请选择部门'))
+        if (positionNeedsDepartment(form.position) && !value) callback(new Error('请选择部门'))
         else callback()
       },
       trigger: 'change'
@@ -90,7 +92,7 @@ const formRules: FormRules = {
   workGroup: [
     {
       validator: (_rule, value, callback) => {
-        if (form.position !== 'super_admin' && !value) callback(new Error('请选择小组'))
+        if (positionNeedsWorkGroup(form.position) && !value) callback(new Error('请选择小组'))
         else callback()
       },
       trigger: 'change'
@@ -185,14 +187,20 @@ async function submitForm() {
 
   submitting.value = true
   try {
+    const organization = {
+      department:
+        form.position === 'super_admin' ? null : form.department.trim() || null,
+      workGroup: positionNeedsWorkGroup(form.position)
+        ? form.workGroup.trim() || null
+        : null
+    }
     if (dialogMode.value === 'create') {
       await createStaff({
         name: form.name.trim(),
         loginId: form.loginId.trim(),
         password: form.password,
         position: form.position,
-        department: form.department || null,
-        workGroup: form.workGroup || null
+        ...organization
       })
       ElMessage.success('员工账号已创建')
     } else {
@@ -201,8 +209,7 @@ async function submitForm() {
         name: form.name.trim(),
         loginId: form.loginId.trim(),
         position: form.position,
-        department: form.department || null,
-        workGroup: form.workGroup || null,
+        ...organization,
         status: form.status
       })
       ElMessage.success('员工资料已更新')
@@ -242,14 +249,25 @@ async function submitReset() {
 }
 
 function handlePositionChange() {
-  if (form.position === 'super_admin') return
+  if (form.position === 'super_admin') {
+    form.department = ''
+    form.workGroup = ''
+    return
+  }
   if (!form.department) form.department = '运营一部'
+  if (!positionNeedsWorkGroup(form.position)) {
+    form.workGroup = ''
+    return
+  }
   const groups = groupsForDepartment(form.department)
   if (!groups.some((group) => group === form.workGroup)) form.workGroup = groups[0] ?? ''
 }
 
 function handleDepartmentChange() {
-  if (form.position === 'super_admin') return
+  if (form.position === 'super_admin' || !positionNeedsWorkGroup(form.position)) {
+    form.workGroup = ''
+    return
+  }
   const groups = availableGroups.value
   if (!groups.some((group) => group === form.workGroup)) form.workGroup = groups[0] ?? ''
 }
@@ -421,7 +439,7 @@ onMounted(loadData)
               <el-select
                 v-model="form.workGroup"
                 clearable
-                :disabled="form.position === 'super_admin'"
+                :disabled="form.position === 'super_admin' || form.position === 'manager'"
                 class="full-width"
               >
                 <el-option
