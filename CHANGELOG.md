@@ -17,6 +17,8 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #197 与 GitHub Pages 部署成功。
+- 线上顶部首页页签已确认改为展示当前网站名称，侧栏“首页”功能导航保持不变。
 
 ## [0.1.185] - 2026-12-09
 
