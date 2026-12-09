@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Refresh, Select } from '@element-plus/icons-vue'
+import { Refresh, Select, Upload } from '@element-plus/icons-vue'
 import {
   DEFAULT_POSITION_QUOTAS,
   DEFAULT_PUBLIC_APP_SETTINGS,
@@ -16,26 +16,24 @@ const appStore = useAppStore()
 const loading = ref(false)
 const saving = ref(false)
 const siteName = ref(DEFAULT_PUBLIC_APP_SETTINGS.site_name)
-const siteTabTitle = ref(DEFAULT_PUBLIC_APP_SETTINGS.site_tab_title)
 const siteLogoUrl = ref('')
-const siteLogoText = ref(DEFAULT_PUBLIC_APP_SETTINGS.site_logo_text)
+const logoSourceMode = ref<'url' | 'local'>('url')
+const logoFileInput = ref<HTMLInputElement>()
+const logoProcessing = ref(false)
 const reloginTimeoutHours = ref(DEFAULT_PUBLIC_APP_SETTINGS.relogin_timeout_hours)
 const superAdminQuota = ref(DEFAULT_POSITION_QUOTAS.super_admin)
 const managerQuota = ref(DEFAULT_POSITION_QUOTAS.manager)
 const teamLeaderQuota = ref(DEFAULT_POSITION_QUOTAS.team_leader)
 const operatorQuota = ref(DEFAULT_POSITION_QUOTAS.operator)
-const previewTabTitle = computed(
-  () => siteTabTitle.value.trim() || siteName.value.trim() || 'AI 图片工场'
-)
+const logoPreviewText = computed(() => siteName.value.trim().slice(0, 2) || 'AI')
 
 async function load() {
   loading.value = true
   try {
     const settings = await fetchSystemManagementSettings()
     siteName.value = settings.site_name
-    siteTabTitle.value = settings.site_tab_title
     siteLogoUrl.value = settings.site_logo_url
-    siteLogoText.value = settings.site_logo_text.slice(0, 2)
+    logoSourceMode.value = settings.site_logo_url.startsWith('data:image/') ? 'local' : 'url'
     reloginTimeoutHours.value = settings.relogin_timeout_hours
     superAdminQuota.value = settings.position_monthly_quotas.super_admin
     managerQuota.value = settings.position_monthly_quotas.manager
@@ -49,17 +47,15 @@ async function load() {
 }
 
 async function save() {
-  if (!siteName.value.trim() || !siteTabTitle.value.trim()) {
-    ElMessage.warning('请填写网站名称和网页标签名称')
+  if (!siteName.value.trim()) {
+    ElMessage.warning('请填写网站名称')
     return
   }
   saving.value = true
   try {
     const settings: SystemManagementSettings = {
       site_name: siteName.value,
-      site_tab_title: siteTabTitle.value,
       site_logo_url: siteLogoUrl.value,
-      site_logo_text: siteLogoText.value.trim().slice(0, 2) || 'AI',
       relogin_timeout_hours: reloginTimeoutHours.value,
       position_monthly_quotas: {
         super_admin: superAdminQuota.value,
@@ -76,6 +72,78 @@ async function save() {
     ElMessage.error(e instanceof Error ? e.message : '保存失败')
   } finally {
     saving.value = false
+  }
+}
+
+function handleLogoModeChange(mode: string) {
+  logoSourceMode.value = mode === 'local' ? 'local' : 'url'
+  if (logoSourceMode.value === 'url' && siteLogoUrl.value.startsWith('data:image/')) {
+    siteLogoUrl.value = ''
+  }
+}
+
+function chooseLogoFile() {
+  logoFileInput.value?.click()
+}
+
+function clearLogo() {
+  siteLogoUrl.value = ''
+  if (logoFileInput.value) logoFileInput.value.value = ''
+}
+
+async function handleLogoFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    ElMessage.warning('请选择图片文件')
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.warning('Logo 原图不能超过 5 MB')
+    return
+  }
+
+  logoProcessing.value = true
+  try {
+    siteLogoUrl.value = await normalizeLogoImage(file)
+    logoSourceMode.value = 'local'
+    ElMessage.success('Logo 已读取，保存设置后全站生效')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : 'Logo 图片处理失败')
+  } finally {
+    logoProcessing.value = false
+  }
+}
+
+async function normalizeLogoImage(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error('无法读取该图片，请更换文件'))
+      element.src = objectUrl
+    })
+    if (!image.naturalWidth || !image.naturalHeight) {
+      throw new Error('图片尺寸无效')
+    }
+
+    const maxEdge = 256
+    const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('浏览器无法处理该图片')
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/webp', 0.88)
+  } finally {
+    URL.revokeObjectURL(objectUrl)
   }
 }
 
@@ -125,52 +193,52 @@ onMounted(load)
         <el-form label-width="170px">
           <el-form-item label="网站名称">
             <el-input v-model="siteName" maxlength="30" show-word-limit />
-          </el-form-item>
-          <el-form-item label="网页标签名称">
-            <el-input v-model="siteTabTitle" maxlength="30" show-word-limit />
-            <div class="field-help">显示在浏览器标签页标题中，页面名称会自动拼接在它前面。</div>
-          </el-form-item>
-          <el-form-item label="Logo 图片地址">
-            <el-input v-model="siteLogoUrl" clearable placeholder="留空时使用下方 Logo 备用标识" />
             <div class="field-help">
-              保存后会同步到左侧导航、登录页和浏览器标签页图标。
+              同一个名称用于浏览器标签、登录页和系统内的网站名称展示。
             </div>
           </el-form-item>
-          <el-form-item label="Logo 备用标识">
-            <el-input v-model="siteLogoText" maxlength="2" show-word-limit placeholder="例如 AI" />
-            <div class="field-help">
-              Logo 图片为空或加载失败时显示，取前 2 个字符；浏览器标签图标也会同步使用。
-            </div>
-          </el-form-item>
-          <el-form-item label="品牌标识预览">
-            <div class="logo-preview-grid">
-              <div class="logo-preview-item">
-                <span class="preview-logo preview-logo--actual">
-                  <SiteLogo :src="siteLogoUrl" :text="siteLogoText" />
-                </span>
-                <div>
-                  <strong>实际 Logo</strong>
-                  <small>侧栏与登录页</small>
+          <el-form-item label="Logo 图片">
+            <div class="logo-setting">
+              <div class="logo-setting-main">
+                <el-radio-group
+                  v-model="logoSourceMode"
+                  size="small"
+                  @change="handleLogoModeChange"
+                >
+                  <el-radio-button value="url">图片 URL</el-radio-button>
+                  <el-radio-button value="local">本地上传</el-radio-button>
+                </el-radio-group>
+
+                <div v-if="logoSourceMode === 'url'" class="logo-source-row">
+                  <el-input
+                    v-model="siteLogoUrl"
+                    clearable
+                    placeholder="https://example.com/logo.png"
+                  />
+                </div>
+                <div v-else class="logo-source-row">
+                  <input
+                    ref="logoFileInput"
+                    class="logo-file-input"
+                    type="file"
+                    accept="image/*"
+                    @change="handleLogoFile"
+                  />
+                  <el-button :icon="Upload" :loading="logoProcessing" @click="chooseLogoFile">
+                    选择本地图片
+                  </el-button>
+                  <span class="logo-file-state">
+                    {{ siteLogoUrl.startsWith('data:image/') ? '本地图片已读取' : 'PNG、JPG、WebP、SVG，最大 5 MB' }}
+                  </span>
+                  <el-button v-if="siteLogoUrl" text @click="clearLogo">清除</el-button>
+                </div>
+                <div class="field-help">
+                  Logo 会同步用于首页、侧栏、登录页和浏览器标签图标；未设置时显示网站名称前两个字符。
                 </div>
               </div>
-              <div class="logo-preview-item">
-                <span class="preview-logo">
-                  <SiteLogo src="" :text="siteLogoText" />
-                </span>
-                <div>
-                  <strong>备用文字</strong>
-                  <small>图片为空时使用</small>
-                </div>
-              </div>
-              <div class="logo-preview-item logo-preview-browser">
-                <span class="preview-favicon">
-                  <SiteLogo :src="siteLogoUrl" :text="siteLogoText" />
-                </span>
-                <div>
-                  <strong>{{ previewTabTitle }}</strong>
-                  <small>浏览器标签</small>
-                </div>
-              </div>
+              <span class="logo-preview-box">
+                <SiteLogo :src="siteLogoUrl" :text="logoPreviewText" />
+              </span>
             </div>
           </el-form-item>
         </el-form>
@@ -274,71 +342,53 @@ onMounted(load)
   line-height: 1.6;
 }
 
-.logo-preview-grid {
-  display: grid;
+.logo-setting {
+  display: flex;
   width: min(760px, 100%);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 18px;
+}
+
+.logo-setting-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
   gap: 10px;
 }
 
-.logo-preview-item {
+.logo-source-row {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid #e7ebf0;
-  border-radius: 8px;
-  background: #fafbfc;
-
-  > div {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  strong {
-    overflow: hidden;
-    color: #303133;
-    font-size: 12px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  small {
-    color: #909399;
-    font-size: 10px;
-  }
+  gap: 8px;
 }
 
-.preview-logo {
+.logo-file-input {
+  display: none;
+}
+
+.logo-file-state {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: #909399;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logo-preview-box {
   display: inline-flex;
-  width: 38px;
-  height: 38px;
+  width: 72px;
+  height: 72px;
   flex-shrink: 0;
   overflow: hidden;
   border: 1px solid #dfe4ea;
-  border-radius: 10px;
+  border-radius: 16px;
   background: #fff;
-}
-
-.preview-logo--actual {
   box-shadow: 0 6px 16px rgba(29, 68, 112, 0.1);
-}
-
-.logo-preview-browser {
-  background: #f4f6f8;
-}
-
-.preview-favicon {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  overflow: hidden;
-  border-radius: 4px;
+  padding: 8px;
 }
 
 .quota-grid {
@@ -373,8 +423,9 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 
-  .logo-preview-grid {
-    grid-template-columns: 1fr;
+  .logo-setting {
+    align-items: flex-start;
+    flex-direction: column-reverse;
   }
 
   .card-head {

@@ -26,9 +26,7 @@ export interface PositionMonthlyQuotas {
 
 export interface PublicAppSettings {
   site_name: string
-  site_tab_title: string
   site_logo_url: string
-  site_logo_text: string
   relogin_timeout_hours: number
 }
 
@@ -61,9 +59,7 @@ export const DEFAULT_POSITION_QUOTAS: PositionMonthlyQuotas = {
 
 export const DEFAULT_PUBLIC_APP_SETTINGS: PublicAppSettings = {
   site_name: 'AI 图片工场',
-  site_tab_title: 'AI 图片工场',
   site_logo_url: '',
-  site_logo_text: 'AI',
   relogin_timeout_hours: 12
 }
 
@@ -278,15 +274,7 @@ export async function fetchPublicAppSettings(): Promise<PublicAppSettings> {
       typeof source.site_name === 'string' && source.site_name.trim()
         ? source.site_name.trim()
         : DEFAULT_PUBLIC_APP_SETTINGS.site_name,
-    site_tab_title:
-      typeof source.site_tab_title === 'string' && source.site_tab_title.trim()
-        ? source.site_tab_title.trim()
-        : DEFAULT_PUBLIC_APP_SETTINGS.site_tab_title,
     site_logo_url: typeof source.site_logo_url === 'string' ? source.site_logo_url.trim() : '',
-    site_logo_text:
-      typeof source.site_logo_text === 'string' && source.site_logo_text.trim()
-        ? source.site_logo_text.trim()
-        : DEFAULT_PUBLIC_APP_SETTINGS.site_logo_text,
     relogin_timeout_hours: toNumberInRange(
       source.relogin_timeout_hours,
       1,
@@ -304,9 +292,7 @@ export async function fetchSystemManagementSettings(): Promise<SystemManagementS
     .select('key,value')
     .in('key', [
       'site_name',
-      'site_tab_title',
       'site_logo_url',
-      'site_logo_text',
       'relogin_timeout_hours',
       'position_monthly_quotas'
     ])
@@ -344,13 +330,7 @@ export async function fetchSystemManagementSettings(): Promise<SystemManagementS
   }
   return {
     site_name: String(values.site_name ?? DEFAULT_PUBLIC_APP_SETTINGS.site_name).trim(),
-    site_tab_title: String(
-      values.site_tab_title ?? DEFAULT_PUBLIC_APP_SETTINGS.site_tab_title
-    ).trim(),
     site_logo_url: String(values.site_logo_url ?? '').trim(),
-    site_logo_text: String(
-      values.site_logo_text ?? DEFAULT_PUBLIC_APP_SETTINGS.site_logo_text
-    ).trim(),
     relogin_timeout_hours: toNumberInRange(
       values.relogin_timeout_hours,
       1,
@@ -366,15 +346,22 @@ export async function saveSystemManagementSettings(
   settings: SystemManagementSettings
 ): Promise<void> {
   const supabase = requireSupabase()
-  if (!settings.site_name.trim()) throw new Error('网站名称不能为空')
-  if (!settings.site_tab_title.trim()) throw new Error('网页标签名称不能为空')
-  if (!settings.site_logo_text.trim()) throw new Error('Logo 标识不能为空')
+  const siteName = settings.site_name.trim()
+  const siteLogoUrl = settings.site_logo_url.trim()
+  if (!siteName) throw new Error('网站名称不能为空')
+  if (
+    siteLogoUrl &&
+    !/^(https?:\/\/|\/\/|\/|\.{0,2}\/|data:image\/)/i.test(siteLogoUrl)
+  ) {
+    throw new Error('Logo 图片地址必须是完整 URL、站内路径或有效的图片数据')
+  }
 
   const entries: Array<[string, unknown]> = [
-    ['site_name', settings.site_name.trim()],
-    ['site_tab_title', settings.site_tab_title.trim()],
-    ['site_logo_url', settings.site_logo_url.trim()],
-    ['site_logo_text', settings.site_logo_text.trim()],
+    ['site_name', siteName],
+    // 名称与浏览器标签共用同一个值，保留旧字段以兼容已部署版本。
+    ['site_tab_title', siteName],
+    ['site_logo_url', siteLogoUrl],
+    ['site_logo_text', siteName.slice(0, 2) || 'AI'],
     ['relogin_timeout_hours', settings.relogin_timeout_hours],
     ['position_monthly_quotas', settings.position_monthly_quotas]
   ]
