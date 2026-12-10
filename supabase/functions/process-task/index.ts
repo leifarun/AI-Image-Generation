@@ -61,6 +61,7 @@ interface TaskRow {
   subtemplate_models: Record<string, string> | null
   subtemplate_reference_images: Record<string, string> | null
   redo_subtemplate_id: string | null
+  redo_subtemplate_ids: string[] | null
 }
 
 interface RuntimeSettings {
@@ -467,7 +468,14 @@ async function handleTask(taskId: string): Promise<void> {
 
   // 5. 每次调用只生成下一张，避免多图任务超过函数执行时限。
   //    某一张失败只记录在该张结果上，继续生成下一张，不连坐整单。
-  const redoSubtemplateId = t.redo_subtemplate_id ?? null
+  const redoSubtemplateIds = Array.isArray(t.redo_subtemplate_ids)
+    ? t.redo_subtemplate_ids.filter(
+        (id): id is string => typeof id === 'string' && Boolean(id)
+      )
+    : t.redo_subtemplate_id
+      ? [t.redo_subtemplate_id]
+      : []
+  const redoSubtemplateIdSet = new Set(redoSubtemplateIds)
   const { data: existingResults, error: resultsError } = await supabase
     .from('task_results')
     .select('id, subtemplate_id, status')
@@ -481,8 +489,12 @@ async function handleTask(taskId: string): Promise<void> {
 
   let index = -1
   let child: { id: string; name: string; content: string } | null = null
-  if (redoSubtemplateId && subtemplates.length) {
-    index = subtemplates.findIndex((s) => s.id === redoSubtemplateId)
+  if (redoSubtemplateIds.length && subtemplates.length) {
+    index = subtemplates.findIndex(
+      (s) =>
+        redoSubtemplateIdSet.has(s.id) &&
+        !results.some((result) => result.subtemplate_id === s.id)
+    )
     if (index >= 0) child = subtemplates[index]
   } else if (subtemplates.length) {
     const hasMappedResults = results.some((r) => Boolean(r.subtemplate_id))
@@ -500,7 +512,7 @@ async function handleTask(taskId: string): Promise<void> {
   }
 
   if (index < 0 || (subtemplates.length && !child)) {
-    await finishTask(taskId, subtemplates, imageCount, redoSubtemplateId)
+    await finishTask(taskId, subtemplates, imageCount, redoSubtemplateIds)
     return
   }
 
@@ -638,7 +650,7 @@ async function handleTask(taskId: string): Promise<void> {
     }
   }
 
-  await finishTask(taskId, subtemplates, imageCount, redoSubtemplateId)
+  await finishTask(taskId, subtemplates, imageCount, redoSubtemplateIds)
 }
 
 // 根据逐图结果结算任务状态：
@@ -648,7 +660,7 @@ async function finishTask(
   taskId: string,
   subtemplates: Array<{ id: string; name: string; content: string }>,
   imageCount: number,
-  redoSubtemplateId: string | null
+  redoSubtemplateIds: string[]
 ): Promise<void> {
   const { data: rows, error } = await supabase
     .from('task_results')
@@ -661,14 +673,15 @@ async function finishTask(
   }
 
   const results = rows ?? []
-  const isRedo = Boolean(redoSubtemplateId)
+  const isRedo = redoSubtemplateIds.length > 0
+  const redoIdSet = new Set(redoSubtemplateIds)
   let statuses: string[]
   if (subtemplates.length) {
     statuses = subtemplates.map((s) => {
       const found = results.find((r) => r.subtemplate_id === s.id)
       if (found) return found.status
       // 单张重做只处理被点中的那一张：其它缺失的图按“失败”结算，不再自动补做。
-      return isRedo && s.id !== redoSubtemplateId ? 'failed' : 'waiting'
+      return isRedo && !redoIdSet.has(s.id) ? 'failed' : 'waiting'
     })
   } else {
     statuses = results.map((r) => r.status)
@@ -696,10 +709,19 @@ async function finishTask(
     status = 'succeeded'
   }
 
+  const remainingRedoIds = redoSubtemplateIds.filter(
+    (id) => !results.some((result) => result.subtemplate_id === id)
+  )
+  const redoSentinel =
+    isRedo && status !== 'succeeded'
+      ? remainingRedoIds[0] ?? redoSubtemplateIds[redoSubtemplateIds.length - 1] ?? null
+      : null
+
   await supabase.from('tasks').update({
     status,
     error_message: null,
-    redo_subtemplate_id: isRedo && status !== 'succeeded' ? redoSubtemplateId : null
+    redo_subtemplate_id: redoSentinel,
+    redo_subtemplate_ids: remainingRedoIds
   }).eq('id', taskId)
 }
 

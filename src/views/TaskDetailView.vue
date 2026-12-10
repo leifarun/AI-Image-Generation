@@ -9,6 +9,7 @@ import {
   createTask,
   fetchTaskDetail,
   retryTaskImage,
+  retryTaskImages,
   updateTaskProductData,
   updateTaskSubtemplateModels,
   updateTaskSubtemplateNotes,
@@ -167,6 +168,7 @@ const productForm = reactive({
 
 const notes = reactive<Record<string, string>>({})
 const selected = reactive<Record<string, boolean>>({})
+const retrySelected = reactive<Record<string, boolean>>({})
 const rowModels = reactive<Record<string, string>>({})
 const referenceImages = reactive<Record<string, string>>({})
 
@@ -355,7 +357,16 @@ const costModelLabel = computed(() => {
   if (unique.length > 1) return '按各行模型'
   return getDoubaoImagePrice(unique[0] || createForm.model).label
 })
-const previewUrls = computed(() => Object.values(resultUrls.value).filter(Boolean))
+const succeededResultIds = computed(() =>
+  (detail.value?.results ?? [])
+    .filter((item) => item.status !== 'failed' && Boolean(item.image_path))
+    .map((item) => item.id)
+)
+const previewUrls = computed(() =>
+  succeededResultIds.value
+    .map((id) => resultUrls.value[id])
+    .filter((url): url is string => Boolean(url))
+)
 const overallProjectStatus = computed(() =>
   detail.value ? productOverallStatus(detail.value) : ''
 )
@@ -387,6 +398,28 @@ const canSaveTask = computed(() => {
   return (isAdmin.value || isOwner.value) && !hasPendingSubtemplate.value
 })
 
+const retrySelectableRows = computed(() =>
+  subtemplateRows.value.filter(
+    (row) => Boolean(row.id && activeSubtemplateIdSet.value.has(row.id))
+  )
+)
+const retrySelectedIds = computed(() =>
+  retrySelectableRows.value
+    .map((row) => row.id)
+    .filter((id): id is string => Boolean(id && retrySelected[id]))
+)
+const allRetrySelected = computed(
+  () =>
+    retrySelectableRows.value.length > 0 &&
+    retrySelectableRows.value.every((row) => Boolean(row.id && retrySelected[row.id]))
+)
+const partiallyRetrySelected = computed(
+  () => !allRetrySelected.value && retrySelectedIds.value.length > 0
+)
+const taskProcessing = computed(() =>
+  ['fetching', 'generating'].includes(detail.value?.status ?? '')
+)
+
 const productDirty = computed(() => {
   if (isCreate.value) return true
   if (!detail.value) return false
@@ -412,6 +445,7 @@ const productDirty = computed(() => {
 function resetCreateSelections() {
   for (const key of Object.keys(notes)) delete notes[key]
   for (const key of Object.keys(selected)) delete selected[key]
+  for (const key of Object.keys(retrySelected)) delete retrySelected[key]
   for (const key of Object.keys(rowModels)) delete rowModels[key]
   for (const key of Object.keys(referenceImages)) delete referenceImages[key]
   for (const row of subtemplateRows.value) {
@@ -520,6 +554,7 @@ async function initializeCreate() {
 function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
   for (const key of Object.keys(notes)) delete notes[key]
   for (const key of Object.keys(selected)) delete selected[key]
+  for (const key of Object.keys(retrySelected)) delete retrySelected[key]
   for (const key of Object.keys(rowModels)) delete rowModels[key]
   for (const key of Object.keys(referenceImages)) delete referenceImages[key]
   const sourceNotes = taskDetail.subtemplate_notes ?? {}
@@ -673,6 +708,13 @@ function overviewInitialIndex(item: OverviewItem): number {
   return Math.max(0, overviewPreviewUrls.value.indexOf(item.url))
 }
 
+function resultPreviewIndex(resultId: string | undefined): number {
+  if (!resultId) return 0
+  const url = resultUrls.value[resultId]
+  if (!url) return 0
+  return Math.max(0, previewUrls.value.indexOf(url))
+}
+
 function firstMissingIndex(): number {
   return subtemplateRows.value.findIndex((row, index) => !resultFor(row, index))
 }
@@ -697,9 +739,14 @@ function rowStatus(row: unknown, index: number): string {
   const current = row as SubtemplateRow
   const result = resultFor(row, index)
   if (result) return result.status === 'failed' ? 'failed' : 'succeeded'
-  const redoId = detail.value?.redo_subtemplate_id ?? null
-  if (redoId) {
-    if (current.id === redoId) return 'queued'
+  const redoIds = detail.value?.redo_subtemplate_ids?.length
+    ? detail.value.redo_subtemplate_ids
+    : detail.value?.redo_subtemplate_id
+      ? [detail.value.redo_subtemplate_id]
+      : []
+  if (redoIds.length) {
+    const redoSet = new Set(redoIds)
+    if (current.id && redoSet.has(current.id)) return 'queued'
     return 'failed'
   }
   if (detail.value?.status === 'generating') {
@@ -1170,6 +1217,47 @@ async function handleRetryRow(row: unknown) {
     await initialize()
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '单张重做失败')
+  }
+}
+
+function toggleAllRetryRows(checked: unknown) {
+  const value = Boolean(checked)
+  for (const row of retrySelectableRows.value) {
+    if (row.id) retrySelected[row.id] = value
+  }
+}
+
+async function handleRetrySelected() {
+  if (!detail.value || !retrySelectedIds.value.length) return
+  try {
+    await ElMessageBox.confirm(
+      `将同时重新生成选中的 ${retrySelectedIds.value.length} 张图片，系统会按顺序逐张执行，可能产生多笔模型调用费用。确定继续吗？`,
+      '批量重做确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    if (!productForm.asin.trim()) {
+      ElMessage.warning('竞品ASIN不能为空')
+      return
+    }
+    if (!productForm.marketplace) {
+      ElMessage.warning('请选择竞品站点')
+      return
+    }
+    if (productEditable.value && productDirty.value) {
+      await updateTaskProductData(detail.value.id, detailUpdatePayload())
+    }
+    await updateTaskSubtemplateModels(detail.value.id, modelsPayload())
+    await updateTaskSubtemplateNotes(detail.value.id, notesPayload())
+    await updateTaskSubtemplateReferenceImages(detail.value.id, referenceImagesPayload())
+    await retryTaskImages(detail.value.id, retrySelectedIds.value)
+    ElMessage.success(`已将 ${retrySelectedIds.value.length} 张图片加入重做队列`)
+    await initialize()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '批量重做失败')
   }
 }
 
@@ -1664,6 +1752,16 @@ onBeforeUnmount(() => {
               }}
             </span>
             <el-button
+              v-if="!isCreate"
+              type="warning"
+              plain
+              size="small"
+              :disabled="!retrySelectedIds.length || taskProcessing"
+              @click="handleRetrySelected"
+            >
+              批量重做{{ retrySelectedIds.length ? `（${retrySelectedIds.length}）` : '' }}
+            </el-button>
+            <el-button
               type="primary"
               size="small"
               :icon="Download"
@@ -1695,7 +1793,7 @@ onBeforeUnmount(() => {
               v-if="!isCreate && !isInactiveRow(row) && resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               :src="resultUrls[resultFor(row, $index)!.id]"
               :preview-src-list="previewUrls"
-              :initial-index="detail?.results.findIndex((item) => item.id === resultFor(row, $index)!.id) ?? 0"
+              :initial-index="resultPreviewIndex(resultFor(row, $index)!.id)"
               :z-index="4000"
               preview-teleported
               fit="cover"
@@ -1886,6 +1984,32 @@ onBeforeUnmount(() => {
             <el-button link type="primary" size="small" @click="openRowPrompt(row, $index)">
               查看
             </el-button>
+          </template>
+        </el-table-column>
+        <el-table-column
+          v-if="!isCreate"
+          label="重做选择"
+          width="82"
+          align="center"
+          fixed="right"
+        >
+          <template #header>
+            <el-checkbox
+              :model-value="allRetrySelected"
+              :indeterminate="partiallyRetrySelected"
+              :disabled="taskProcessing"
+              @change="toggleAllRetryRows"
+            >
+              重做
+            </el-checkbox>
+          </template>
+          <template #default="{ row }">
+            <el-checkbox
+              v-if="row.id && activeSubtemplateIdSet.has(row.id)"
+              v-model="retrySelected[row.id]"
+              :disabled="taskProcessing"
+            />
+            <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="60" align="center" fixed="right">

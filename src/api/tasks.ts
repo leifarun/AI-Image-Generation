@@ -26,6 +26,7 @@ export interface TaskRow {
   subtemplate_reference_images: Record<string, string> | null
   subtemplate_prompts: Record<string, string> | null
   redo_subtemplate_id: string | null
+  redo_subtemplate_ids: string[] | null
   status: string
   display_status?: string
   image_count: number
@@ -423,6 +424,22 @@ export async function retryTaskImage(id: string, subtemplateId: string): Promise
   const { error } = await supabase.rpc('retry_task_image', {
     p_task_id: id,
     p_subtemplate_id: subtemplateId
+  })
+  if (error) throw new Error(error.message)
+  void supabase.functions.invoke('process-task').catch(() => {
+    // 触发失败不影响任务状态（cron 也会兜底）
+  })
+}
+
+/** 一次重做多个子模板，由任务处理器按顺序逐张执行。 */
+export async function retryTaskImages(
+  id: string,
+  subtemplateIds: string[]
+): Promise<void> {
+  const supabase = requireSupabase()
+  const { error } = await supabase.rpc('retry_task_images', {
+    p_task_id: id,
+    p_subtemplate_ids: subtemplateIds
   })
   if (error) throw new Error(error.message)
   void supabase.functions.invoke('process-task').catch(() => {
