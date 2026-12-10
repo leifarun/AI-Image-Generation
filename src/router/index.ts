@@ -50,7 +50,7 @@ const router = createRouter({
           path: 'tasks/new',
           name: 'task-create',
           component: () => import('@/views/TaskDetailView.vue'),
-          meta: { title: '新建任务' }
+          meta: { title: '新建图片任务' }
         },
         {
           path: 'tasks/:id/aplus',
@@ -68,7 +68,7 @@ const router = createRouter({
           path: 'tasks/:id',
           name: 'task-detail',
           component: () => import('@/views/TaskDetailView.vue'),
-          meta: { title: '任务详情' }
+          meta: { title: '图片任务' }
         },
         {
           path: 'sop-templates',

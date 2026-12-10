@@ -257,7 +257,7 @@ export async function checkMskuExists(msku: string): Promise<boolean> {
   return Boolean(data && data.length > 0)
 }
 
-/** 任务详情（查视图拿模板名/提交人，另查结果图片列表） */
+/** 图片任务详情（查视图拿模板名/提交人，另查结果图片列表） */
 export interface TaskCostEvent {
   id: string
   subtemplate_id: string | null

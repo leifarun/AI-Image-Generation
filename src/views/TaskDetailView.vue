@@ -1341,7 +1341,7 @@ onBeforeUnmount(() => {
         {{ isProductCreate || isFromProductOverview ? '返回产品管理' : '返回列表' }}
       </el-button>
       <span class="title">
-        {{ isCreate ? (isProductCreate ? '新建产品' : '新建生成任务') : '任务详情' }}
+        {{ isCreate ? (isProductCreate ? '新建产品' : '新建图片任务') : '图片任务' }}
       </span>
       <div class="head-actions">
         <el-button
@@ -1715,7 +1715,7 @@ onBeforeUnmount(() => {
     </el-card>
 
     <el-card v-if="detail" shadow="never" class="section-card image-overview-card">
-      <template #header><span class="section-title">图片明细</span></template>
+      <template #header><span class="section-title">图片生成结果明细</span></template>
       <div class="image-overview-grid">
         <div v-for="item in overviewItems" :key="item.row.key" class="image-overview-item">
           <el-image
@@ -1749,7 +1749,7 @@ onBeforeUnmount(() => {
     >
       <template #header>
         <div class="section-head">
-          <span>任务清单明细</span>
+          <span>图片任务明细</span>
           <div class="head-actions">
             <span class="section-count">
               {{ isCreate
