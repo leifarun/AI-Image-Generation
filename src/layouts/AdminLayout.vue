@@ -93,6 +93,12 @@ const railDefinitions: RailEntry[] = [
     ]
   },
   {
+    key: 'account',
+    title: NAV_TITLES.accountCenter,
+    path: '/account',
+    icon: UserFilled
+  },
+  {
     key: 'staff',
     title: NAV_TITLES.staffAccounts,
     path: '/settings/staff',
@@ -126,6 +132,7 @@ const railDefinitions: RailEntry[] = [
 
 function railKeyForPath(path: string): string {
   if (path === '/') return 'global-patrol'
+  if (path.startsWith('/account')) return 'account'
   if (path.startsWith('/products') || path.startsWith('/tasks')) return 'tasks'
   if (path.startsWith('/sop-templates')) return 'sop-templates'
   if (path.startsWith('/settings/staff')) return 'staff'
