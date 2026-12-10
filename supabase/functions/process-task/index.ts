@@ -1275,6 +1275,36 @@ function amazonImageVariantUrl(url: string, maxEdge: number): string {
     .replace(/(\._)SL\d+(_)/i, `$1SL${edge}$2`)
 }
 
+async function allSettledWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  task: (item: T, index: number) => Promise<R>
+): Promise<Array<PromiseSettledResult<R>>> {
+  const results = new Array<PromiseSettledResult<R>>(items.length)
+  let nextIndex = 0
+  async function worker() {
+    while (true) {
+      const index = nextIndex++
+      if (index >= items.length) return
+      try {
+        results[index] = {
+          status: 'fulfilled',
+          value: await task(items[index], index)
+        }
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason }
+      }
+    }
+  }
+  await Promise.all(
+    Array.from(
+      { length: Math.min(Math.max(1, concurrency), items.length) },
+      () => worker()
+    )
+  )
+  return results
+}
+
 // 下载全部竞品参考图，按配置缩放并转为 JPEG Base64；数量与尺寸均由运行设置控制
 async function prepareReferenceImages(
   urls: string[] | null,
@@ -1295,8 +1325,10 @@ async function prepareReferenceImages(
   let totalBytes = 0
   const maxImageBytes = 10 * 1024 * 1024
 
-  const results = await Promise.allSettled(
-    candidates.map(async ({ sourceUrl, fetchUrl }) => {
+  const results = await allSettledWithConcurrency(
+    candidates,
+    2,
+    async ({ sourceUrl, fetchUrl }, index) => {
       if (fetchUrl !== sourceUrl) {
         console.log(`[task ${taskId}] 使用 Amazon ${maxEdge}px 参考图变体`)
       }
@@ -1316,9 +1348,10 @@ async function prepareReferenceImages(
       }
       const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0]
       if (!contentType.startsWith('image/')) throw new Error('参考图类型无效')
-      // Edge Function 的 CPU 时间限制很低。亚马逊参考图本身已是 JPEG，
-      // 直接使用原图 Base64 可避免多张图解码/重编码导致 CPU Time exceeded。
-      if (contentType === 'image/jpeg') {
+      // 只有成功改写成 Amazon CDN 尺寸变体的 JPEG 才可跳过重编码。
+      // 手动 URL、本地上传等普通 JPEG 也必须归一化，避免原图直接进入模型请求。
+      const isAmazonCdnVariant = fetchUrl !== sourceUrl
+      if (contentType === 'image/jpeg' && isAmazonCdnVariant) {
         return {
           bytes: buf.byteLength,
           width: 0,
@@ -1335,6 +1368,10 @@ async function prepareReferenceImages(
           mode: 'bicubic'
         })
       }
+      console.log(
+        `[task ${taskId}] 参考图第 ${index + 1} 张已归一化：` +
+        `${image.width}x${image.height}`
+      )
       const jpeg = await image.encodeJPEG({
         quality: jpegQuality,
         subsampling: '4:2:0',
@@ -1347,7 +1384,7 @@ async function prepareReferenceImages(
         height: image.height,
         dataUrl: `data:image/jpeg;base64,${bytesToBase64(jpeg)}`
       }
-    })
+    }
   )
 
   for (const [index, result] of results.entries()) {
