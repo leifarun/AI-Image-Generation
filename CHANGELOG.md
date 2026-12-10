@@ -25,6 +25,8 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #223 包含 Deno Edge Function 类型检查并成功。
+- `process-task` 已部署到 Supabase，健康检查返回 HTTP 200 和 `{"ok":true,"service":"process-task"}`。
 
 ## [0.1.193] - 2026-12-10
 
