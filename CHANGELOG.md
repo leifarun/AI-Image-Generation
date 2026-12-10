@@ -35,6 +35,7 @@
 - `npm run build` 通过。
 - `0070_batch_retry.sql` 已在 Supabase 执行成功。
 - `process-task` 已重新部署，健康检查返回 HTTP 200 和 `{"ok":true,"service":"process-task"}`。
+- GitHub Actions Run #226 部署成功，线上任务详情包已确认包含“重做选择”“批量重做”和批量重做确认文案。
 
 ## [0.1.194] - 2026-12-10
 
