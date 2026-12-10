@@ -18,6 +18,8 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #221 与 GitHub Pages 部署成功。
+- 线上侧栏已确认新增“账号中心”入口，点击后正常进入账号中心并显示当前选中状态。
 
 ## [0.1.192] - 2026-12-09
 
