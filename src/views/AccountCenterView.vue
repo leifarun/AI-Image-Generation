@@ -83,6 +83,14 @@ const quotaPercent = computed(() => {
 
 const canApply = computed(() => account.value?.position !== 'super_admin')
 
+const approvalTargetText = computed(() => {
+  if (account.value?.position === 'manager') return '管理员'
+  if (account.value?.position === 'operator' || account.value?.position === 'team_leader') {
+    return '同部门主管'
+  }
+  return '审批人'
+})
+
 async function load() {
   loading.value = true
   try {
@@ -114,7 +122,7 @@ async function submitApply() {
   applying.value = true
   try {
     await submitQuotaRequest(applyForm.amount, applyForm.reason)
-    ElMessage.success('加量包申请已提交，等待直属上级审批')
+    ElMessage.success(`加量包申请已提交，等待${approvalTargetText.value}审批`)
     applyVisible.value = false
     await load()
   } catch (e) {

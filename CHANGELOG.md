@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+## [0.1.198] - 2026-12-10
+
+### 变更
+
+- 运营申请加量包时直接提交给同部门主管，不再经过本组组长。
+- 组长申请加量包时继续提交给同部门主管。
+- 主管申请加量包时提交给管理员。
+- 管理员无需申请审批，需要额度时直接在系统设置中调整职位月度总额度。
+- 账号中心提交提示与系统设置额度说明同步更新。
+
+### 数据库
+
+- 新增 `0071_quota_approval_flow.sql`，更新 `submit_quota_request` 的审批人选择规则。
+- 迁移已在 Supabase SQL Editor 执行成功。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run build` 通过。
+- 数据库函数校验返回 `manager_route_for_operator_and_leader=true`、`no_team_leader_approver=true`。
+
 ## [0.1.197] - 2026-12-10
 
 ### 修复

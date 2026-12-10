@@ -248,7 +248,8 @@ onMounted(load)
         <div class="section-title">职位月度总额度</div>
         <div class="section-intro">
           新任务提交时按职位额度校验。已使用额度包含完成任务的实际成本和进行中任务的预估成本；
-          当前月额度不足时，员工可在账号中心向直属上级申请加量包。
+          当前月额度不足时，运营和组长向同部门主管申请，主管向管理员申请；
+          管理员不进入审批流程，需要额度时直接调整本页中的职位月度总额度。
         </div>
         <div class="quota-grid">
           <div class="quota-cell">
