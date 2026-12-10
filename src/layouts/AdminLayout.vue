@@ -307,7 +307,6 @@ function openQuickTask() {
 
 const isTaskWorkspaceRoute = computed(
   () =>
-    route.name === 'task-create' ||
     route.name === 'task-detail' ||
     route.name === 'task-aplus-detail' ||
     route.name === 'task-video-detail' ||

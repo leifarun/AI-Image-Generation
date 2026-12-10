@@ -98,7 +98,7 @@ const isProductCreate = computed(
 )
 const isFromProductOverview = computed(() => route.query.from === 'product')
 const isCreate = computed(
-  () => route.name === 'task-create' || route.path === '/tasks/new' || isProductCreate.value
+  () => isProductCreate.value
 )
 const taskId = computed(() => (isCreate.value ? 'new' : String(route.params.id ?? '')))
 
@@ -1341,7 +1341,7 @@ onBeforeUnmount(() => {
         {{ isProductCreate || isFromProductOverview ? '返回产品管理' : '返回列表' }}
       </el-button>
       <span class="title">
-        {{ isCreate ? (isProductCreate ? '新建产品' : '新建图片任务') : '图片任务' }}
+        {{ isCreate ? '新建产品' : '图片任务' }}
       </span>
       <div class="head-actions">
         <el-button

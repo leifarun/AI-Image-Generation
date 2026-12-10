@@ -48,9 +48,7 @@ const router = createRouter({
         },
         {
           path: 'tasks/new',
-          name: 'task-create',
-          component: () => import('@/views/TaskDetailView.vue'),
-          meta: { title: '新建图片任务' }
+          redirect: '/products/new'
         },
         {
           path: 'tasks/:id/aplus',
