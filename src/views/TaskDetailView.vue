@@ -78,6 +78,13 @@ interface OverviewItem {
   url?: string
 }
 
+interface PreviewEntry {
+  id: string
+  name: string
+  index: number
+  url: string
+}
+
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
@@ -357,16 +364,18 @@ const costModelLabel = computed(() => {
   if (unique.length > 1) return '按各行模型'
   return getDoubaoImagePrice(unique[0] || createForm.model).label
 })
-const succeededResultIds = computed(() =>
-  (detail.value?.results ?? [])
-    .filter((item) => item.status !== 'failed' && Boolean(item.image_path))
-    .map((item) => item.id)
-)
-const previewUrls = computed(() =>
-  succeededResultIds.value
-    .map((id) => resultUrls.value[id])
-    .filter((url): url is string => Boolean(url))
-)
+const previewEntries = computed<PreviewEntry[]>(() => {
+  const entries: PreviewEntry[] = []
+  subtemplateRows.value.forEach((row, index) => {
+    const result = resultFor(row, index)
+    if (!result || result.status === 'failed' || !result.image_path) return
+    const url = resultUrls.value[result.id]
+    if (!url) return
+    entries.push({ id: result.id, name: row.name, index, url })
+  })
+  return entries
+})
+const previewUrls = computed(() => previewEntries.value.map((item) => item.url))
 const overallProjectStatus = computed(() =>
   detail.value ? productOverallStatus(detail.value) : ''
 )
@@ -710,9 +719,7 @@ function overviewInitialIndex(item: OverviewItem): number {
 
 function resultPreviewIndex(resultId: string | undefined): number {
   if (!resultId) return 0
-  const url = resultUrls.value[resultId]
-  if (!url) return 0
-  return Math.max(0, previewUrls.value.indexOf(url))
+  return Math.max(0, previewEntries.value.findIndex((item) => item.id === resultId))
 }
 
 function firstMissingIndex(): number {
@@ -799,8 +806,8 @@ async function downloadSingle(row: unknown, index: number) {
 }
 
 async function downloadBatch() {
-  const urls = previewUrls.value
-  if (!urls.length) {
+  const entries = previewEntries.value
+  if (!entries.length) {
     ElMessage.warning('暂无结果图片可下载')
     return
   }
@@ -808,16 +815,15 @@ async function downloadBatch() {
   try {
     const zip = new JSZip()
     const files = await Promise.all(
-      urls.map(async (url, index) => {
-        const resp = await fetch(url)
-        if (!resp.ok) throw new Error(`第 ${index + 1} 张图片下载失败`)
-        return { index, blob: await resp.blob() }
+      entries.map(async (entry) => {
+        const resp = await fetch(entry.url)
+        if (!resp.ok) throw new Error(`第 ${entry.index + 1} 张图片下载失败`)
+        return { entry, blob: await resp.blob() }
       })
     )
-    for (const { index, blob } of files) {
+    for (const { entry, blob } of files) {
       const ext = blob.type.includes('jpeg') ? 'jpg' : 'png'
-      const row = subtemplateRows.value[index] ?? { name: `图${index + 1}` }
-      zip.file(`${safeFileName(row.name, index)}.${ext}`, blob)
+      zip.file(`${safeFileName(entry.name, entry.index)}.${ext}`, blob)
     }
     downloadBlob(await zip.generateAsync({ type: 'blob' }), `task-${taskId.value}-images.zip`)
     ElMessage.success(`已打包 ${files.length} 张图片`)
