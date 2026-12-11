@@ -751,7 +751,9 @@ function applyColumnTemplate(template: ColumnTemplate) {
   for (const key of Object.keys(draftColumnVisibility)) {
     delete draftColumnVisibility[key]
   }
-  Object.assign(draftColumnVisibility, template.visibility)
+  for (const option of currentColumnOptions.value) {
+    draftColumnVisibility[option.field] = template.visibility[option.field] ?? true
+  }
   draftColumnOrder.value = normalizeColumnOrder(
     currentColumnOptions.value,
     template.order ?? currentColumnOrder.value
