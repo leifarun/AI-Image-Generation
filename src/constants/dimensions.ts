@@ -7,6 +7,8 @@ export const FILTER_WIDTHS = {
   site: 100,
   asset: 100,
   creator: 100,
+  department: 110,
+  workGroup: 90,
   dateType: 124,
   dateRange: 153,
   dateGroup: 277
@@ -18,6 +20,8 @@ export const TABLE_WIDTHS = {
   image: 80,
   msku: 140,
   submitter: 90,
+  department: 96,
+  workGroup: 82,
   status: 96,
   progress: 78,
   asin: 118,

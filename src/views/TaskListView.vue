@@ -44,6 +44,11 @@ import {
 } from '@/utils/datetime'
 import { useUserStore } from '@/stores/user'
 import { FILTER_WIDTHS, TABLE_WIDTHS } from '@/constants/dimensions'
+import {
+  DEPARTMENT_OPTIONS,
+  WORK_GROUP_OPTIONS,
+  groupsForDepartment
+} from '@/constants/account'
 
 defineOptions({ name: 'TaskListView' })
 
@@ -67,6 +72,8 @@ const filters = reactive({
   marketplace: '',
   brand: '',
   creator: '',
+  department: '',
+  workGroup: '',
   assetType: '' as '' | AssetType,
   dateField: 'created_at' as 'created_at' | 'first_started_at',
   dateRange: [] as string[]
@@ -81,6 +88,24 @@ const searchPlaceholder = computed(() => {
   }
   return `按${labels[filters.searchField]}${filters.matchMode === 'fuzzy' ? '模糊' : '精确'}搜索`
 })
+
+const availableWorkGroups = computed(() =>
+  filters.department ? groupsForDepartment(filters.department) : WORK_GROUP_OPTIONS
+)
+
+watch(
+  () => filters.department,
+  () => {
+    if (
+      filters.workGroup &&
+      !availableWorkGroups.value.includes(
+        filters.workGroup as (typeof WORK_GROUP_OPTIONS)[number]
+      )
+    ) {
+      filters.workGroup = ''
+    }
+  }
+)
 
 const tableData = ref<TaskRow[]>([])
 const resultThumbs = ref<Record<string, string[]>>({})
@@ -134,6 +159,8 @@ const filterCssVars = {
   '--filter-site': `${FILTER_WIDTHS.site}px`,
   '--filter-asset': `${FILTER_WIDTHS.asset}px`,
   '--filter-creator': `${FILTER_WIDTHS.creator}px`,
+  '--filter-department': `${FILTER_WIDTHS.department}px`,
+  '--filter-work-group': `${FILTER_WIDTHS.workGroup}px`,
   '--filter-date-type': `${FILTER_WIDTHS.dateType}px`,
   '--filter-date-range': `${FILTER_WIDTHS.dateRange}px`,
   '--filter-date-group': `${FILTER_WIDTHS.dateGroup}px`
@@ -153,6 +180,8 @@ async function loadData() {
       marketplace: filters.marketplace || undefined,
       brand: filters.brand.trim() || undefined,
       creator: filters.creator.trim() || undefined,
+      department: filters.department || undefined,
+      workGroup: filters.workGroup || undefined,
       dateField: isProductMode.value ? 'created_at' : filters.dateField,
       assetType: isProductMode.value
         ? filters.assetType || undefined
@@ -282,6 +311,8 @@ function taskQuery(pageNumber: number, pageSize: number) {
     marketplace: filters.marketplace || undefined,
     brand: filters.brand.trim() || undefined,
     creator: filters.creator.trim() || undefined,
+    department: filters.department || undefined,
+    workGroup: filters.workGroup || undefined,
     dateField: isProductMode.value ? 'created_at' : filters.dateField,
     assetType: isProductMode.value ? filters.assetType || undefined : 'image',
     from: filters.dateRange[0] ? new Date(filters.dateRange[0]).toISOString() : undefined,
@@ -353,6 +384,8 @@ function handleReset() {
   filters.marketplace = ''
   filters.brand = ''
   filters.creator = ''
+  filters.department = ''
+  filters.workGroup = ''
   filters.assetType = ''
   filters.dateField = 'created_at'
   filters.dateRange = []
@@ -455,6 +488,8 @@ const taskColumnOptions: ListColumnOption[] = [
   { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => productImageUrls(row)[0] ?? '' },
   { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
   { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
+  { field: 'submitter_department', title: '部门', exportValue: (row) => row.submitter_department ?? '' },
+  { field: 'submitter_work_group', title: '小组', exportValue: (row) => row.submitter_work_group ?? '' },
   { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(displayedStatus(row)) },
   { field: 'progress_summary', title: '进度', exportValue: (row) => progressText(row) },
   { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
@@ -475,6 +510,8 @@ const productColumnOptions: ListColumnOption[] = [
   { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => productImageUrls(row)[0] ?? '' },
   { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
   { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
+  { field: 'submitter_department', title: '部门', exportValue: (row) => row.submitter_department ?? '' },
+  { field: 'submitter_work_group', title: '小组', exportValue: (row) => row.submitter_work_group ?? '' },
   { field: 'status', title: '当前状态', exportValue: (row) => getStatusLabel(displayedStatus(row)) },
   { field: 'progress_summary', title: '进度', exportValue: (row) => progressText(row) },
   { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
@@ -537,7 +574,22 @@ function normalizeColumnOrder(
         (field): field is string => typeof field === 'string' && validSet.has(field)
       )
     : []
-  return [...new Set([...order, ...validFields])]
+  const normalized = [...new Set(order)]
+  for (const [index, field] of validFields.entries()) {
+    if (normalized.includes(field)) continue
+    const previous = [...validFields.slice(0, index)]
+      .reverse()
+      .find((candidate) => normalized.includes(candidate))
+    if (previous) {
+      normalized.splice(normalized.indexOf(previous) + 1, 0, field)
+      continue
+    }
+    const next = validFields
+      .slice(index + 1)
+      .find((candidate) => normalized.includes(candidate))
+    normalized.splice(next ? normalized.indexOf(next) : normalized.length, 0, field)
+  }
+  return normalized
 }
 
 function loadColumnPreferences() {
@@ -918,6 +970,8 @@ const gridOptions = reactive<VxeGridProps>({
     { field: 'image_summary', title: '图片', width: TABLE_WIDTHS.image, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
     { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
     { field: 'submitter_name', title: '递交人', width: TABLE_WIDTHS.submitter, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
+    { field: 'submitter_department', title: '部门', width: TABLE_WIDTHS.department, formatter: ({ row }) => row.submitter_department || '—' },
+    { field: 'submitter_work_group', title: '小组', width: TABLE_WIDTHS.workGroup, formatter: ({ row }) => row.submitter_work_group || '—' },
     {
       field: 'status',
       title: '当前状态',
@@ -953,6 +1007,8 @@ const productColumns: VxeGridProps['columns'] = [
   { field: 'image_summary', title: '图片', width: TABLE_WIDTHS.image, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
   { field: 'msku', title: 'MSKU', width: TABLE_WIDTHS.msku, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
   { field: 'submitter_name', title: '递交人', width: TABLE_WIDTHS.submitter, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
+  { field: 'submitter_department', title: '部门', width: TABLE_WIDTHS.department, formatter: ({ row }) => row.submitter_department || '—' },
+  { field: 'submitter_work_group', title: '小组', width: TABLE_WIDTHS.workGroup, formatter: ({ row }) => row.submitter_work_group || '—' },
   { field: 'status', title: '当前状态', width: TABLE_WIDTHS.status, slots: { default: 'status' } },
   { field: 'progress_summary', title: '进度', width: TABLE_WIDTHS.progress, slots: { default: 'progress' } },
   { field: 'asin', title: '竞品ASIN', width: TABLE_WIDTHS.asin },
@@ -1153,6 +1209,34 @@ watch(isProductMode, async () => {
               clearable
               @keyup.enter="handleSearch"
             />
+
+            <el-select
+              v-model="filters.department"
+              class="department-filter"
+              placeholder="部门"
+              clearable
+            >
+              <el-option
+                v-for="department in DEPARTMENT_OPTIONS"
+                :key="department"
+                :value="department"
+                :label="department"
+              />
+            </el-select>
+
+            <el-select
+              v-model="filters.workGroup"
+              class="work-group-filter"
+              placeholder="小组"
+              clearable
+            >
+              <el-option
+                v-for="workGroup in availableWorkGroups"
+                :key="workGroup"
+                :value="workGroup"
+                :label="workGroup"
+              />
+            </el-select>
 
             <div class="date-filter-group">
               <div v-if="isProductMode" class="date-field-fixed">首次创建时间</div>
@@ -1590,8 +1674,10 @@ watch(isProductMode, async () => {
 .filter-row {
   display: flex;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: 6px;
-  height: 38px;
+  height: auto;
+  min-height: 38px;
 }
 
 .action-bar {
@@ -1708,6 +1794,16 @@ watch(isProductMode, async () => {
 .brand-filter,
 .creator-filter {
   width: var(--filter-creator);
+  flex-shrink: 0;
+}
+
+.department-filter {
+  width: var(--filter-department);
+  flex-shrink: 0;
+}
+
+.work-group-filter {
+  width: var(--filter-work-group);
   flex-shrink: 0;
 }
 
