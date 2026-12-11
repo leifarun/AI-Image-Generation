@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Bell,
-  Close,
   Collection,
   Lock,
   MagicStick,
@@ -391,7 +390,7 @@ function toggleTabLock(tab: TopTab) {
 }
 
 function handleTabDoubleClick(tab: TopTab) {
-  if (!tab.locked) return
+  if (!tab.closable) return
   closeTopTab(tab, true)
 }
 
@@ -564,7 +563,7 @@ onBeforeUnmount(() => {
                 'is-dragging': draggedTabPath === tab.path
               }"
               :data-tab-path="tab.path"
-              :title="tab.locked ? '已锁定，双击关闭' : tab.title"
+              :title="tab.closable ? '双击关闭标签' : tab.title"
               @pointerdown="handleTabPointerDown($event, tab)"
               @click="openTopTab(tab)"
               @dblclick.stop="handleTabDoubleClick(tab)"
@@ -584,14 +583,6 @@ onBeforeUnmount(() => {
                 >
                   <Lock v-if="tab.locked" />
                   <Unlock v-else />
-                </el-icon>
-                <el-icon
-                  v-if="!tab.locked"
-                  class="top-tab-action top-tab-close"
-                  title="关闭标签"
-                  @click.stop="closeTopTab(tab)"
-                >
-                  <Close />
                 </el-icon>
               </span>
             </button>
@@ -951,15 +942,6 @@ onBeforeUnmount(() => {
 
   &.is-locked {
     color: #f5c451;
-  }
-}
-
-.top-tab-close {
-  font-size: 11px;
-
-  &:hover {
-    opacity: 1;
-    color: #e34d59;
   }
 }
 
