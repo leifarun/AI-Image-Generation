@@ -28,6 +28,7 @@
 
 - `npm run typecheck` 通过。
 - `npm run build` 通过。
+- GitHub Actions Run #231 与 GitHub Pages 部署成功；线上资源已确认包含实时指针拖动、锁定/会话存储键和双击关闭文案。
 
 ## [0.1.198] - 2026-12-10
 
