@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { isSupabaseConfigured, requireSupabase } from '@/api/supabase'
 import type { StaffPosition } from '@/constants/account'
 import type { User } from '@supabase/supabase-js'
+import { clearSessionTopTabs } from '@/utils/topTabs'
 
 export type Role = 'admin' | 'operator'
 
@@ -171,6 +172,7 @@ export const useUserStore = defineStore(
 
     async function logout(): Promise<void> {
       clearUser()
+      clearSessionTopTabs()
       if (isSupabaseConfigured) {
         try {
           const { error } = await requireSupabase().auth.signOut({ scope: 'local' })

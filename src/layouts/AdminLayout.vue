@@ -6,12 +6,14 @@ import {
   Bell,
   Close,
   Collection,
+  Lock,
   MagicStick,
   Monitor,
   Plus,
   QuestionFilled,
   Setting,
   SwitchButton,
+  Unlock,
   User,
   UserFilled
 } from '@element-plus/icons-vue'
@@ -19,6 +21,12 @@ import { NAV_TITLES } from '@/constants/navigation'
 import SiteLogo from '@/components/SiteLogo.vue'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
+import {
+  clearSessionTopTabs,
+  TOP_TAB_LEGACY_KEY,
+  TOP_TAB_LOCKED_KEY,
+  TOP_TAB_SESSION_KEY
+} from '@/utils/topTabs'
 
 interface MenuItem {
   key: string
@@ -47,6 +55,7 @@ interface TopTab {
   path: string
   title: string
   closable: boolean
+  locked: boolean
 }
 
 const route = useRoute()
@@ -166,39 +175,71 @@ const HOME_TAB: TopTab = {
   routeKey: 'home',
   path: '/',
   title: NAV_TITLES.globalPatrol,
-  closable: false
+  closable: false,
+  locked: false
 }
 
-function loadTopTabs(): TopTab[] {
+interface StoredTopTab {
+  path: string
+  title: string
+  routeKey?: string
+  closable?: boolean
+  locked?: boolean
+}
+
+function readStoredTabs(storage: Storage, key: string): StoredTopTab[] {
   try {
-    const stored = JSON.parse(localStorage.getItem('app-top-tabs') ?? '[]')
-    if (!Array.isArray(stored)) return [HOME_TAB]
-    const tabs = stored.filter(
-      (tab): tab is Omit<TopTab, 'routeKey'> =>
+    const value = JSON.parse(storage.getItem(key) ?? '[]')
+    if (!Array.isArray(value)) return []
+    return value.filter(
+      (tab): tab is StoredTopTab =>
         Boolean(tab && typeof tab.path === 'string' && typeof tab.title === 'string')
-    ).map((tab) => {
+    )
+  } catch {
+    return []
+  }
+}
+
+function normalizeTopTabs(storedTabs: StoredTopTab[], forceLocked = false): TopTab[] {
+  return storedTabs
+    .filter((tab) => tab.path !== HOME_TAB.path)
+    .map((tab) => {
       const resolved = router.resolve(tab.path)
       const title = resolved.meta.title
       return {
-        ...tab,
-        routeKey: String(resolved.name ?? tab.path),
-        title: typeof title === 'string' ? title : tab.title
+        routeKey: String(resolved.name ?? tab.routeKey ?? tab.path),
+        path: tab.path,
+        title: typeof title === 'string' ? title : tab.title,
+        closable: tab.closable !== false,
+        locked: forceLocked || tab.locked === true
       }
     })
-    const deduped: TopTab[] = []
-    for (const tab of tabs) {
-      if (tab.path === HOME_TAB.path) continue
-      const duplicateIndex = deduped.findIndex((item) => item.routeKey === tab.routeKey)
-      if (duplicateIndex >= 0) {
-        deduped.splice(duplicateIndex, 1, tab)
-      } else {
-        deduped.push(tab)
-      }
+}
+
+function loadTopTabs(): TopTab[] {
+  const legacyTabs = readStoredTabs(localStorage, TOP_TAB_LEGACY_KEY)
+  const sessionTabs = readStoredTabs(sessionStorage, TOP_TAB_SESSION_KEY)
+  const storedLockedTabs = readStoredTabs(localStorage, TOP_TAB_LOCKED_KEY)
+  const lockedTabs = storedLockedTabs.length
+    ? storedLockedTabs
+    : legacyTabs.filter((tab) => tab.locked === true)
+  const baseTabs = sessionTabs.length ? sessionTabs : legacyTabs
+  const tabs = [...normalizeTopTabs(baseTabs), ...normalizeTopTabs(lockedTabs, true)]
+  const deduped: TopTab[] = []
+  for (const tab of tabs) {
+    if (tab.path === HOME_TAB.path) continue
+    const duplicateIndex = deduped.findIndex((item) => item.routeKey === tab.routeKey)
+    if (duplicateIndex >= 0) {
+      deduped.splice(duplicateIndex, 1, {
+        ...deduped[duplicateIndex],
+        ...tab,
+        locked: deduped[duplicateIndex].locked || tab.locked
+      })
+    } else {
+      deduped.push(tab)
     }
-    return [HOME_TAB, ...deduped]
-  } catch {
-    return [HOME_TAB]
   }
+  return [HOME_TAB, ...deduped]
 }
 
 const topTabs = ref<TopTab[]>(loadTopTabs())
@@ -217,13 +258,21 @@ function addCurrentTab() {
       existingByKey.title = title
     } else {
       const index = topTabs.value.indexOf(existingByKey)
-      topTabs.value.splice(index, 1, { routeKey, path, title, closable: true })
+      topTabs.value.splice(index, 1, {
+        routeKey,
+        path,
+        title,
+        closable: true,
+        locked: existingByKey.locked
+      })
     }
     return
   }
-  topTabs.value.push({ routeKey, path, title, closable: true })
+  topTabs.value.push({ routeKey, path, title, closable: true, locked: false })
   if (topTabs.value.length > 12) {
-    const firstClosable = topTabs.value.findIndex((tab) => tab.closable)
+    const firstClosable = topTabs.value.findIndex(
+      (tab, index) => index < topTabs.value.length - 1 && tab.closable && !tab.locked
+    )
     if (firstClosable >= 0) topTabs.value.splice(firstClosable, 1)
   }
 }
@@ -231,12 +280,20 @@ function addCurrentTab() {
 watch(() => route.fullPath, addCurrentTab, { immediate: true })
 watch(
   topTabs,
-  (tabs) => localStorage.setItem('app-top-tabs', JSON.stringify(tabs)),
-  { deep: true }
+  (tabs) => {
+    sessionStorage.setItem(TOP_TAB_SESSION_KEY, JSON.stringify(tabs))
+    localStorage.setItem(
+      TOP_TAB_LOCKED_KEY,
+      JSON.stringify(tabs.filter((tab) => tab.closable && tab.locked))
+    )
+    localStorage.removeItem(TOP_TAB_LEGACY_KEY)
+  },
+  { deep: true, immediate: true }
 )
 
-function closeTopTab(tab: TopTab) {
+function closeTopTab(tab: TopTab, force = false) {
   if (!tab.closable) return
+  if (tab.locked && !force) return
   const index = topTabs.value.findIndex((item) => item.path === tab.path)
   if (index < 0) return
   topTabs.value.splice(index, 1)
@@ -246,59 +303,96 @@ function closeTopTab(tab: TopTab) {
   }
 }
 
+const draggedTabPath = ref<string | null>(null)
+let suppressTabClicksUntil = 0
+let tabPointerDrag: {
+  path: string
+  pointerId: number
+  startX: number
+  startY: number
+  dragging: boolean
+} | null = null
+
+function finishTabPointerDrag() {
+  if (tabPointerDrag?.dragging) {
+    suppressTabClicksUntil = performance.now() + 250
+  }
+  draggedTabPath.value = null
+  document.removeEventListener('pointermove', handleTabPointerMove)
+  document.removeEventListener('pointerup', handleTabPointerUp)
+  document.removeEventListener('pointercancel', handleTabPointerUp)
+  tabPointerDrag = null
+}
+
+function handleTabPointerDown(event: PointerEvent, tab: TopTab) {
+  if (!tab.closable || event.button !== 0) return
+  if ((event.target as Element | null)?.closest('.top-tab-action')) return
+  tabPointerDrag = {
+    path: tab.path,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    dragging: false
+  }
+  document.addEventListener('pointermove', handleTabPointerMove, { passive: true })
+  document.addEventListener('pointerup', handleTabPointerUp)
+  document.addEventListener('pointercancel', handleTabPointerUp)
+}
+
+function handleTabPointerMove(event: PointerEvent) {
+  const drag = tabPointerDrag
+  if (!drag || drag.pointerId !== event.pointerId) return
+  if (!drag.dragging) {
+    const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY)
+    if (distance < 5) return
+    drag.dragging = true
+    draggedTabPath.value = drag.path
+  }
+
+  const target = (document.elementFromPoint(event.clientX, event.clientY) as Element | null)
+    ?.closest<HTMLElement>('.top-tab')
+  const targetPath = target?.dataset.tabPath
+  if (!targetPath || targetPath === drag.path || targetPath === HOME_TAB.path) return
+
+  const fromIndex = topTabs.value.findIndex((tab) => tab.path === drag.path)
+  const targetIndex = topTabs.value.findIndex((tab) => tab.path === targetPath)
+  if (fromIndex <= 0 || targetIndex <= 0) return
+  const rect = target.getBoundingClientRect()
+  let insertIndex = event.clientX < rect.left + rect.width / 2
+    ? targetIndex
+    : targetIndex + 1
+  if (fromIndex < insertIndex) insertIndex -= 1
+  if (fromIndex === insertIndex) return
+
+  const [moving] = topTabs.value.splice(fromIndex, 1)
+  topTabs.value.splice(insertIndex, 0, moving)
+
+  const tabsView = document.querySelector<HTMLElement>('.tabs-view')
+  if (tabsView) {
+    const viewRect = tabsView.getBoundingClientRect()
+    if (event.clientX < viewRect.left + 36) tabsView.scrollLeft -= 12
+    if (event.clientX > viewRect.right - 36) tabsView.scrollLeft += 12
+  }
+}
+
+function handleTabPointerUp(event: PointerEvent) {
+  if (!tabPointerDrag || tabPointerDrag.pointerId !== event.pointerId) return
+  finishTabPointerDrag()
+}
+
 function openTopTab(tab: TopTab) {
+  if (performance.now() < suppressTabClicksUntil) return
   router.push(tab.path)
 }
 
-const draggedTabPath = ref<string | null>(null)
-const draggedTabIndex = ref<number | null>(null)
-const dragOverIndex = ref<number | null>(null)
-
-function handleTabDragStart(event: DragEvent, tab: TopTab, index: number) {
-  if (!tab.closable) {
-    event.preventDefault()
-    return
-  }
-  draggedTabPath.value = tab.path
-  draggedTabIndex.value = index
-  dragOverIndex.value = null
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', tab.path)
-    event.dataTransfer.setDragImage(event.currentTarget as Element, 24, 16)
-  }
+function toggleTabLock(tab: TopTab) {
+  if (!tab.closable) return
+  tab.locked = !tab.locked
 }
 
-function handleTabDragOver(event: DragEvent, index: number) {
-  if (draggedTabIndex.value === null || index === 0) return
-  const target = event.currentTarget as HTMLElement
-  const rect = target.getBoundingClientRect()
-  const insertIndex = event.clientX > rect.left + rect.width / 2 ? index + 1 : index
-  dragOverIndex.value = Math.max(1, insertIndex)
-}
-
-function handleTabDrop(event: DragEvent, target: TopTab) {
-  event.preventDefault()
-  if (!target.closable || !draggedTabPath.value) return
-  const fromIndex =
-    draggedTabIndex.value ??
-    topTabs.value.findIndex((tab) => tab.path === draggedTabPath.value)
-  const targetIndex = topTabs.value.findIndex((tab) => tab.path === target.path)
-  let insertIndex = dragOverIndex.value ?? targetIndex
-  if (fromIndex <= 0 || insertIndex <= 0) return
-  if (fromIndex < insertIndex) insertIndex -= 1
-  if (fromIndex === insertIndex) return
-  const [moving] = topTabs.value.splice(fromIndex, 1)
-  topTabs.value.splice(insertIndex, 0, moving)
-  draggedTabPath.value = null
-  draggedTabIndex.value = null
-  dragOverIndex.value = null
-}
-
-function handleTabDragEnd() {
-  draggedTabPath.value = null
-  draggedTabIndex.value = null
-  dragOverIndex.value = null
+function handleTabDoubleClick(tab: TopTab) {
+  if (!tab.locked) return
+  closeTopTab(tab, true)
 }
 
 function openQuickTask() {
@@ -350,7 +444,7 @@ async function handleCommand(command: string) {
   }
   if (command === 'logout') {
     await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
-    localStorage.removeItem('app-top-tabs')
+    clearSessionTopTabs()
     await userStore.logout()
     router.push('/login')
   }
@@ -364,6 +458,7 @@ function checkReloginTimeout() {
   if (!startedAt || !Number.isFinite(timeoutHours) || timeoutHours <= 0) return
   if (Date.now() - startedAt < timeoutHours * 60 * 60 * 1000) return
 
+  clearSessionTopTabs()
   userStore.logout()
   ElMessage.warning('登录状态已超过系统设置的有效时长，请重新登录')
   void router.replace({ name: 'login', query: { redirect: route.fullPath } })
@@ -384,6 +479,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (reloginTimer) clearInterval(reloginTimer)
+  finishTabPointerDrag()
 })
 </script>
 
@@ -459,32 +555,45 @@ onBeforeUnmount(() => {
         <div class="tabs-view">
           <TransitionGroup name="tab-list" tag="div" class="tabs-track">
             <button
-              v-for="(tab, index) in topTabs"
+              v-for="tab in topTabs"
               :key="tab.path"
               class="top-tab"
               :class="{
                 'is-active': route.fullPath === tab.path,
                 'can-drag': tab.closable,
-                'is-dragging': draggedTabPath === tab.path,
-                'is-drop-before': dragOverIndex === index && draggedTabPath !== tab.path,
-                'is-drop-after':
-                  dragOverIndex === topTabs.length && index === topTabs.length - 1
+                'is-dragging': draggedTabPath === tab.path
               }"
-              :draggable="tab.closable"
-              @dragstart="handleTabDragStart($event, tab, index)"
-              @dragover.prevent="handleTabDragOver($event, index)"
-              @drop="handleTabDrop($event, tab)"
-              @dragend="handleTabDragEnd"
+              :data-tab-path="tab.path"
+              :title="tab.locked ? '已锁定，双击关闭' : tab.title"
+              @pointerdown="handleTabPointerDown($event, tab)"
               @click="openTopTab(tab)"
+              @dblclick.stop="handleTabDoubleClick(tab)"
             >
               <span class="top-tab-title">{{ tab.title }}</span>
-              <el-icon
+              <span
                 v-if="tab.closable"
-                class="top-tab-close"
-                @click.stop="closeTopTab(tab)"
+                class="top-tab-actions"
+                @pointerdown.stop
+                @dblclick.stop
               >
-                <Close />
-              </el-icon>
+                <el-icon
+                  class="top-tab-action top-tab-lock"
+                  :class="{ 'is-locked': tab.locked }"
+                  :title="tab.locked ? '解除锁定' : '锁定标签'"
+                  @click.stop="toggleTabLock(tab)"
+                >
+                  <Lock v-if="tab.locked" />
+                  <Unlock v-else />
+                </el-icon>
+                <el-icon
+                  v-if="!tab.locked"
+                  class="top-tab-action top-tab-close"
+                  title="关闭标签"
+                  @click.stop="closeTopTab(tab)"
+                >
+                  <Close />
+                </el-icon>
+              </span>
             </button>
           </TransitionGroup>
           <button class="add-tab-button" title="新建产品" @click="openQuickTask">
@@ -752,6 +861,8 @@ onBeforeUnmount(() => {
   cursor: pointer;
   font-size: 12px;
   white-space: nowrap;
+  user-select: none;
+  touch-action: none;
   transition:
     background-color 0.16s ease,
     color 0.16s ease,
@@ -763,29 +874,10 @@ onBeforeUnmount(() => {
   }
 
   &.is-dragging {
-    opacity: 0.38;
-    transform: translateY(2px) scale(0.96);
-  }
-
-  &.is-drop-before::before,
-  &.is-drop-after::after {
-    content: '';
-    position: absolute;
-    top: 4px;
-    bottom: 4px;
-    width: 3px;
-    border-radius: 2px;
-    background: #57a0ff;
-    box-shadow: 0 0 8px rgba(87, 160, 255, 0.75);
-    pointer-events: none;
-  }
-
-  &.is-drop-before::before {
-    left: -2px;
-  }
-
-  &.is-drop-after::after {
-    right: -2px;
+    z-index: 2;
+    cursor: grabbing;
+    opacity: 0.68;
+    transform: translateY(2px) scale(0.98);
   }
 
   &:hover {
@@ -822,15 +914,51 @@ onBeforeUnmount(() => {
 
 .top-tab-title {
   min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.top-tab-close {
+.top-tab-actions {
   flex-shrink: 0;
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.top-tab-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45;
+  transition:
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.top-tab:hover .top-tab-action,
+.top-tab.is-active .top-tab-action {
+  opacity: 0.75;
+}
+
+.top-tab-lock {
+  font-size: 11px;
+
+  &.is-locked,
+  &:hover {
+    opacity: 1;
+  }
+
+  &.is-locked {
+    color: #f5c451;
+  }
+}
+
+.top-tab-close {
+  font-size: 11px;
 
   &:hover {
+    opacity: 1;
     color: #e34d59;
   }
 }
