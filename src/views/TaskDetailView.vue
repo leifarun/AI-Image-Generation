@@ -52,6 +52,7 @@ import {
   formatDoubaoModelLabel,
   formatMoney,
   getDoubaoImagePrice,
+  getImageModelProviderLabel,
   MAX_REFERENCE_IMAGES
 } from '@/constants/pricing'
 
@@ -310,7 +311,7 @@ const marketplaceOptions = computed(() =>
 const modelOptions = computed(() =>
   IMAGE_MODEL_PRICES.map((item) => ({
     value: item.modelId,
-    label: item.label
+    label: `${item.label} · ${getImageModelProviderLabel(item)}`
   }))
 )
 

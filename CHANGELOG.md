@@ -6,6 +6,39 @@
 
 ## [Unreleased]
 
+## [0.1.204] - 2026-12-11
+
+### 新增
+
+- 图片模型列表新增 4SAPI Gemini 模型：
+  - `gemini-3.1-flash-image-c`
+  - `gemini-3-pro-image-c`
+  - `gemini-nano-banana-2.1-c`
+- Gemini 图片请求通过 4SAPI `/v1/chat/completions` 发送，支持将完整指令、最多 10 张当前任务参考图和纠正参考图一起提交。
+- Gemini 图片默认按最接近系统画幅的 1K / 2K / 4K 档位生成；当前默认 1600×1600 对应 `1:1 + 2K`。
+
+### 优化
+
+- Gemini 返回图片后先保存原始文件，再尝试缩放到系统设置的目标尺寸，降低图片缩放到 1600×1600 时的 CPU 风险。
+- 如果缩放失败，任务继续保留并返回 Gemini 原始图片，不会因为没有完成缩放而丢失生成结果。
+- Gemini 原图缩放成功后自动替换结果地址并删除临时原图，失败时保留原图供查看和下载。
+- 系统设置和任务详情中的模型名称增加供应商标识，便于区分豆包、4SAPI 与 4SAPI Gemini。
+
+### 计费
+
+- 三款 Gemini C 模型按 4SAPI 页面美元单次价格换算为站内人民币预计价格：
+  - `gemini-3.1-flash-image-c`：约 ¥0.25/次（页面价 $0.034/次）
+  - `gemini-3-pro-image-c`：约 ¥0.37/次（页面价 $0.051/次）
+  - `gemini-nano-banana-2.1-c`：约 ¥0.25/次（页面价 $0.034/次）
+- 实际金额仍需以 4SAPI 对应令牌分组账单为准。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run build` 通过。
+- `deno check` 通过。
+- `process-task` 已通过 Supabase Dashboard 重新部署，健康检查返回 HTTP 200 和 `{"ok":true,"service":"process-task"}`。
+
 ## [0.1.203] - 2026-12-11
 
 ### 新增

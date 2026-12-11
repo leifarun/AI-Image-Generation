@@ -20,7 +20,7 @@ const form = reactive<SystemSettings>({ ...DEFAULT_SYSTEM_SETTINGS })
 const modelOptions = computed(() =>
   IMAGE_MODEL_PRICES.map((item) => ({
     value: item.modelId,
-    label: item.label
+    label: `${item.label} · ${getImageModelProviderLabel(item)}`
   }))
 )
 
@@ -136,7 +136,8 @@ onMounted(load)
               </span>
             </div>
             <div class="pricing-note">
-              豆包按输入图和输出图计费；4SAPI 模型按次计费。实际金额以对应平台账单为准。
+              豆包按输入图和输出图计费；4SAPI 模型按次计费。Gemini C 系列的站内人民币价格按 4SAPI 页面美元价估算，实际金额以平台账单为准。
+              Gemini 图片固定按 2K 生成，系统会先保存原图，再尝试缩放到设置的输出尺寸。
             </div>
           </div>
         </el-form-item>

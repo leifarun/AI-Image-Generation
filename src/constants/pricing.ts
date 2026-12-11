@@ -1,14 +1,15 @@
 /**
- * 豆包 Seedream 图片模型单价（元/张）
- * 来源：火山方舟官方《模型价格》页，输出档位按本项目实际使用的
- * 1600×1600（256 万像素 ≤ 261 万像素）取价。
- * 仅用于界面“预计费用”展示，实际扣费以火山方舟账单为准。
+ * 图片模型站内计费配置（元/张）
+ *
+ * 豆包按输入图 + 输出图计费；4SAPI 按次计费。
+ * Gemini C 系列人民币价格按 4SAPI 当前页面美元单次价、按 7.25 汇率向上取整，
+ * 仅用于预计费用与额度预占，实际扣费以 4SAPI 账单为准。
  */
 export interface DoubaoImagePrice {
   modelId: string
   label: string
   /** 模型供应商 */
-  provider: 'doubao' | '4sapi'
+  provider: 'doubao' | '4sapi' | 'gemini'
   /** input_output：输入图+输出图计费；per_call：每次固定价格 */
   billingMode: 'input_output' | 'per_call'
   /** 单张输出图价格 */
@@ -17,6 +18,8 @@ export interface DoubaoImagePrice {
   inputPrice: number
   /** 是否首张输入图免费（Seedream 5.0 Pro 规则） */
   inputFirstFree: boolean
+  /** 4SAPI 页面展示的美元单次价格，仅用于说明和价格追溯 */
+  sourcePriceUsd?: number
 }
 
 export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
@@ -64,6 +67,36 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     outputPrice: 0.25,
     inputPrice: 0,
     inputFirstFree: true
+  },
+  {
+    modelId: 'gemini-3.1-flash-image-c',
+    label: 'Gemini 3.1 Flash Image C',
+    provider: 'gemini',
+    billingMode: 'per_call',
+    outputPrice: 0.25,
+    inputPrice: 0,
+    inputFirstFree: true,
+    sourcePriceUsd: 0.034
+  },
+  {
+    modelId: 'gemini-3-pro-image-c',
+    label: 'Gemini 3 Pro Image C',
+    provider: 'gemini',
+    billingMode: 'per_call',
+    outputPrice: 0.37,
+    inputPrice: 0,
+    inputFirstFree: true,
+    sourcePriceUsd: 0.051
+  },
+  {
+    modelId: 'gemini-nano-banana-2.1-c',
+    label: 'Nano Banana 2.1 C',
+    provider: 'gemini',
+    billingMode: 'per_call',
+    outputPrice: 0.25,
+    inputPrice: 0,
+    inputFirstFree: true,
+    sourcePriceUsd: 0.034
   }
 ]
 
@@ -95,7 +128,9 @@ export function formatDoubaoModelLabel(modelId: string | null | undefined): stri
 }
 
 export function getImageModelProviderLabel(price: DoubaoImagePrice): string {
-  return price.provider === 'doubao' ? '豆包' : '4SAPI'
+  if (price.provider === 'doubao') return '豆包'
+  if (price.provider === 'gemini') return '4SAPI Gemini'
+  return '4SAPI'
 }
 
 /** 单张参考图输入成本（考虑首张免费规则） */

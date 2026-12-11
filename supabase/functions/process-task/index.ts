@@ -15,10 +15,26 @@ const ARK_BASE_URL = Deno.env.get('ARK_BASE_URL') || 'https://ark.cn-beijing.vol
 const FOURS_API_KEY = Deno.env.get('FOURS_API_KEY') || Deno.env.get('RELAY_API_KEY') || ''
 const FOURS_API_BASE_URL = Deno.env.get('FOURS_API_BASE_URL') || 'https://4sapi.com'
 
-const FOURS_API_IMAGE_MODELS = new Set([
+const FOURS_API_OPENAI_IMAGE_MODELS = new Set([
   'gpt-image-2.6-flare-c',
   'gpt-image-2.6-sunburst-c'
 ])
+const FOURS_API_GEMINI_IMAGE_MODELS = new Set([
+  'gemini-3.1-flash-image-c',
+  'gemini-3-pro-image-c',
+  'gemini-nano-banana-2.1-c'
+])
+const FOURS_API_GEMINI_IMAGE_PRICES: Record<string, number> = {
+  'gemini-3.1-flash-image-c': 0.25,
+  'gemini-3-pro-image-c': 0.37,
+  'gemini-nano-banana-2.1-c': 0.25
+}
+
+interface GeneratedImage {
+  b64: string | null
+  url: string | null
+  mimeType?: string
+}
 
 const FALLBACK_DOUBAO_MODEL = Deno.env.get('DOUBAO_MODEL') || 'doubao-seedream-5-5-261028'
 // 平台单次后台任务硬上限约 150 秒；模型请求提前 40 秒结束，
@@ -557,24 +573,49 @@ async function handleTask(taskId: string): Promise<void> {
       runtimeSettings.referenceImageLimit
     )
     const outputSize = `${runtimeSettings.outputWidth}x${runtimeSettings.outputHeight}`
-    const generatedImage = isFoursApiImageModel(generationModel)
-      ? await callFoursApiImage(
+    const generatedImage = isGeminiImageModel(generationModel)
+      ? await callFoursApiGeminiImage(
+        prompt,
+        referenceImages,
+        generationModel,
+        runtimeSettings.timeoutMs,
+        runtimeSettings.outputWidth,
+        runtimeSettings.outputHeight
+      )
+      : isFoursApiImageModel(generationModel)
+        ? await callFoursApiOpenAIImage(
         prompt,
         referenceImages,
         generationModel,
         runtimeSettings.timeoutMs,
         outputSize
       )
-      : await callDoubao(
-        prompt,
-        referenceImages,
-        generationModel,
-        runtimeSettings.timeoutMs,
-        outputSize
-      )
+        : await callDoubao(
+          prompt,
+          referenceImages,
+          generationModel,
+          runtimeSettings.timeoutMs,
+          outputSize
+        )
     console.log(`[task ${taskId}] 第 ${index + 1} 张模型返回成功，模型=${generationModel}`)
     let savedPath: string
-    if (generatedImage.b64) {
+    if (isGeminiImageModel(generationModel)) {
+      const elapsedMs = Date.now() - handleStart
+      const remainingBudgetMs = Math.max(5_000, EDGE_WALL_CLOCK_LIMIT_MS - elapsedMs)
+      const saveBudgetMs = Math.min(RESULT_IMAGE_DOWNLOAD_TIMEOUT_MS, remainingBudgetMs)
+      savedPath = await persistGeminiImageWithFallback({
+        generatedImage,
+        taskId,
+        model: generationModel,
+        referenceCount: referenceImages.length,
+        subtemplateId: child?.id ?? null,
+        outputFormat: runtimeSettings.outputFormat,
+        outputMaxBytes: runtimeSettings.outputMaxBytes,
+        outputWidth: runtimeSettings.outputWidth,
+        outputHeight: runtimeSettings.outputHeight,
+        downloadTimeoutMs: saveBudgetMs
+      })
+    } else if (generatedImage.b64) {
       savedPath = await saveImageBytesToStorage(
         decodeBase64ToBytes(generatedImage.b64),
         taskId,
@@ -596,41 +637,16 @@ async function handleTask(taskId: string): Promise<void> {
       throw new Error('图片模型 API 未返回图片')
     }
 
-    const { data: insertedResult, error: resultInsertError } = await supabase
-      .from('task_results')
-      .insert({
-        task_id: taskId,
-        image_path: savedPath,
+    if (!isGeminiImageModel(generationModel)) {
+      await insertResultAndCost({
+        taskId,
+        savedPath,
         model: generationModel,
-        reference_count: referenceImages.length,
-        subtemplate_id: child?.id ?? null,
-        status: 'succeeded'
+        referenceCount: referenceImages.length,
+        subtemplateId: child?.id ?? null,
+        outputWidth: runtimeSettings.outputWidth,
+        outputHeight: runtimeSettings.outputHeight
       })
-      .select('id')
-      .single()
-    if (resultInsertError || !insertedResult) {
-      throw new Error(`保存结果图记录失败：${resultInsertError?.message ?? '未知'}`)
-    }
-
-    const costAmount = calculateGenerationCost(
-      generationModel,
-      referenceImages.length,
-      runtimeSettings.outputWidth,
-      runtimeSettings.outputHeight
-    )
-    const { error: costInsertError } = await supabase
-      .from('task_cost_events')
-      .insert({
-        task_id: taskId,
-        result_id: insertedResult.id,
-        subtemplate_id: child?.id ?? null,
-        model: generationModel,
-        reference_count: referenceImages.length,
-        amount: costAmount
-      })
-    if (costInsertError) {
-      console.error(`[task ${taskId}] 写入成本流水失败:`, costInsertError)
-      throw new Error(`写入成本流水失败：${costInsertError.message}`)
     }
   } catch (e) {
     console.error(`[task ${taskId}] 第 ${index + 1} 张生成失败:`, e)
@@ -818,6 +834,9 @@ function calculateGenerationCost(
   outputWidth: number,
   outputHeight: number
 ): number {
+  if (isGeminiImageModel(model)) {
+    return roundCost(FOURS_API_GEMINI_IMAGE_PRICES[model] ?? 0.25)
+  }
   if (isFoursApiImageModel(model)) {
     return roundCost(model === 'gpt-image-2.6-sunburst-c' ? 0.25 : 0.2)
   }
@@ -1159,7 +1178,11 @@ async function callDoubao(
 }
 
 function isFoursApiImageModel(model: string): boolean {
-  return FOURS_API_IMAGE_MODELS.has(model)
+  return FOURS_API_OPENAI_IMAGE_MODELS.has(model) || isGeminiImageModel(model)
+}
+
+function isGeminiImageModel(model: string): boolean {
+  return FOURS_API_GEMINI_IMAGE_MODELS.has(model)
 }
 
 function foursApiEndpoint(path: string): string {
@@ -1181,13 +1204,13 @@ function dataUrlToBlob(dataUrl: string, index: number): { blob: Blob; filename: 
   }
 }
 
-async function callFoursApiImage(
+async function callFoursApiOpenAIImage(
   prompt: string,
   referenceImages: string[] | null,
   model: string,
   timeoutMs: number,
   outputSize: string
-): Promise<{ b64: string | null; url: string | null }> {
+): Promise<GeneratedImage> {
   if (!FOURS_API_KEY) {
     throw new Error('未配置 FOURS_API_KEY，无法调用 4SAPI 图片模型')
   }
@@ -1257,6 +1280,191 @@ async function callFoursApiImage(
       typeof json?.url === 'string' ? json.url : null
     if (!b64 && !url) throw new Error('4SAPI 未返回图片')
     return { b64, url }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      throw new Error(`请求超时（${timeoutMs}ms）`)
+    }
+    throw e
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+interface GeminiImageConfig {
+  aspectRatio: string
+  imageSize: '1K' | '2K' | '4K'
+}
+
+const GEMINI_ASPECT_RATIOS: Array<{ label: string; value: number }> = [
+  { label: '1:1', value: 1 },
+  { label: '4:5', value: 4 / 5 },
+  { label: '5:4', value: 5 / 4 },
+  { label: '3:4', value: 3 / 4 },
+  { label: '4:3', value: 4 / 3 },
+  { label: '2:3', value: 2 / 3 },
+  { label: '3:2', value: 3 / 2 },
+  { label: '9:16', value: 9 / 16 },
+  { label: '16:9', value: 16 / 9 },
+  { label: '1:4', value: 1 / 4 },
+  { label: '4:1', value: 4 },
+  { label: '1:8', value: 1 / 8 },
+  { label: '8:1', value: 8 }
+]
+
+function resolveGeminiImageConfig(outputWidth: number, outputHeight: number): GeminiImageConfig {
+  const safeWidth = Math.max(1, outputWidth)
+  const safeHeight = Math.max(1, outputHeight)
+  const targetRatio = safeWidth / safeHeight
+  const aspectRatio = GEMINI_ASPECT_RATIOS.reduce((best, current) => {
+    const currentDistance = Math.abs(Math.log(targetRatio / current.value))
+    const bestDistance = Math.abs(Math.log(targetRatio / best.value))
+    return currentDistance < bestDistance ? current : best
+  }).label
+  const maxEdge = Math.max(safeWidth, safeHeight)
+  const imageSize = maxEdge > 2048 ? '4K' : maxEdge > 1024 ? '2K' : '1K'
+  return { aspectRatio, imageSize }
+}
+
+function parseImageDataUrl(value: string): GeneratedImage | null {
+  const match = value.match(
+    /data:(image\/[a-zA-Z0-9.+-]+);base64,([a-zA-Z0-9+/=\r\n]+)/i
+  )
+  if (!match) return null
+  return {
+    b64: match[2].replace(/\s+/g, ''),
+    url: null,
+    mimeType: match[1].toLowerCase()
+  }
+}
+
+function extractGeminiGeneratedImage(payload: unknown): GeneratedImage | null {
+  const choice = (payload as { choices?: Array<{ message?: unknown }> } | null)
+    ?.choices?.[0]
+  const root = (choice?.message ?? choice ?? (payload as { data?: unknown } | null)?.data)
+  const queue: Array<{ value: unknown; key: string; depth: number }> = [
+    { value: root, key: '', depth: 0 }
+  ]
+
+  while (queue.length) {
+    const current = queue.shift()!
+    if (current.depth > 10) continue
+    if (typeof current.value === 'string') {
+      const dataUrl = parseImageDataUrl(current.value)
+      if (dataUrl) return dataUrl
+
+      const key = current.key.toLowerCase()
+      const rawBase64 = current.value.replace(/\s+/g, '')
+      if (
+        (key.includes('b64') || key.includes('base64') || key.includes('content')) &&
+        rawBase64.length > 1024 &&
+        /^[a-zA-Z0-9+/=]+$/.test(rawBase64)
+      ) {
+        return { b64: rawBase64, url: null, mimeType: 'image/png' }
+      }
+      const markdownImageUrl = current.value.match(
+        /!\[[^\]]*]\((https?:\/\/[^)\s]+\.(?:png|jpe?g|webp)(?:\?[^)\s]*)?)\)/i
+      )
+      if (markdownImageUrl) {
+        return { b64: null, url: markdownImageUrl[1] }
+      }
+      if (
+        (key.includes('image') || key.includes('url') || key === 'content') &&
+        /^https?:\/\/\S+\.(?:png|jpe?g|webp)(?:\?\S*)?$/i.test(current.value.trim())
+      ) {
+        return { b64: null, url: current.value.trim() }
+      }
+      continue
+    }
+    if (Array.isArray(current.value)) {
+      current.value.forEach((value, index) => {
+        queue.push({ value, key: `${current.key}[${index}]`, depth: current.depth + 1 })
+      })
+      continue
+    }
+    if (current.value && typeof current.value === 'object') {
+      for (const [key, value] of Object.entries(current.value)) {
+        queue.push({
+          value,
+          key: current.key ? `${current.key}.${key}` : key,
+          depth: current.depth + 1
+        })
+      }
+    }
+  }
+  return null
+}
+
+async function callFoursApiGeminiImage(
+  prompt: string,
+  referenceImages: string[] | null,
+  model: string,
+  timeoutMs: number,
+  outputWidth: number,
+  outputHeight: number
+): Promise<GeneratedImage> {
+  if (!FOURS_API_KEY) {
+    throw new Error('未配置 FOURS_API_KEY，无法调用 4SAPI Gemini 图片模型')
+  }
+
+  const imageConfig = resolveGeminiImageConfig(outputWidth, outputHeight)
+  const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }]
+  for (const image of referenceImages ?? []) {
+    content.push({
+      type: 'image_url',
+      image_url: { url: image, detail: 'high' }
+    })
+  }
+
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error(`请求超时（${timeoutMs}ms）`))
+    }, timeoutMs)
+  })
+
+  try {
+    const resp = await Promise.race([
+      fetch(foursApiEndpoint('/chat/completions'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${FOURS_API_KEY}`
+        },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          messages: [{ role: 'user', content }],
+          extra_body: {
+            google: {
+              image_config: {
+                aspect_ratio: imageConfig.aspectRatio,
+                image_size: imageConfig.imageSize
+              }
+            }
+          }
+        }),
+        signal: controller.signal
+      }),
+      timeoutPromise
+    ])
+
+    if (!resp.ok) {
+      const errText = await Promise.race([resp.text(), timeoutPromise])
+      throw new Error(`4SAPI Gemini ${resp.status}: ${errText.slice(0, 300)}`)
+    }
+
+    const json = await Promise.race([resp.json(), timeoutPromise])
+    const generated = extractGeminiGeneratedImage(json)
+    if (!generated) {
+      throw new Error('4SAPI Gemini 未返回图片数据')
+    }
+    console.log(
+      `[Gemini] ${model} 请求成功，画幅=${imageConfig.aspectRatio}，` +
+      `档位=${imageConfig.imageSize}，参考图=${referenceImages?.length ?? 0} 张`
+    )
+    return generated
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
       throw new Error(`请求超时（${timeoutMs}ms）`)
@@ -1516,6 +1724,176 @@ async function readBodyWithTimeout(resp: Response, timeoutMs: number): Promise<U
   })
 }
 
+interface InsertResultOptions {
+  taskId: string
+  savedPath: string
+  model: string
+  referenceCount: number
+  subtemplateId: string | null
+  outputWidth: number
+  outputHeight: number
+}
+
+async function insertResultAndCost(options: InsertResultOptions): Promise<string> {
+  const {
+    taskId,
+    savedPath,
+    model,
+    referenceCount,
+    subtemplateId,
+    outputWidth,
+    outputHeight
+  } = options
+  const { data: insertedResult, error: resultInsertError } = await supabase
+    .from('task_results')
+    .insert({
+      task_id: taskId,
+      image_path: savedPath,
+      model,
+      reference_count: referenceCount,
+      subtemplate_id: subtemplateId,
+      status: 'succeeded'
+    })
+    .select('id')
+    .single()
+  if (resultInsertError || !insertedResult) {
+    throw new Error(`保存结果图记录失败：${resultInsertError?.message ?? '未知'}`)
+  }
+
+  const amount = calculateGenerationCost(model, referenceCount, outputWidth, outputHeight)
+  const { error: costInsertError } = await supabase
+    .from('task_cost_events')
+    .insert({
+      task_id: taskId,
+      result_id: insertedResult.id,
+      subtemplate_id: subtemplateId,
+      model,
+      reference_count: referenceCount,
+      amount
+    })
+  if (costInsertError) {
+    console.error(`[task ${taskId}] 写入成本流水失败:`, costInsertError)
+    throw new Error(`写入成本流水失败：${costInsertError.message}`)
+  }
+  return insertedResult.id
+}
+
+interface PersistGeminiImageOptions {
+  generatedImage: GeneratedImage
+  taskId: string
+  model: string
+  referenceCount: number
+  subtemplateId: string | null
+  outputFormat: 'jpeg' | 'png'
+  outputMaxBytes: number
+  outputWidth: number
+  outputHeight: number
+  downloadTimeoutMs: number
+}
+
+async function persistGeminiImageWithFallback(
+  options: PersistGeminiImageOptions
+): Promise<string> {
+  const {
+    generatedImage,
+    taskId,
+    model,
+    referenceCount,
+    subtemplateId,
+    outputFormat,
+    outputMaxBytes,
+    outputWidth,
+    outputHeight,
+    downloadTimeoutMs
+  } = options
+
+  let source: Uint8Array
+  let mimeType = generatedImage.mimeType ?? 'image/png'
+  if (generatedImage.b64) {
+    source = decodeBase64ToBytes(generatedImage.b64)
+  } else if (generatedImage.url) {
+    const deadline = Date.now() + downloadTimeoutMs
+    const remainingMs = () => Math.max(1_000, deadline - Date.now())
+    const resp = await fetchWithTimeout(generatedImage.url, {}, remainingMs())
+    if (!resp.ok) throw new Error(`下载 Gemini 图片失败：${resp.status}`)
+    source = await readBodyWithTimeout(resp, remainingMs())
+    mimeType = (resp.headers.get('content-type') || mimeType).split(';')[0]
+  } else {
+    throw new Error('Gemini 图片模型未返回图片')
+  }
+
+  const raw = await saveRawImageBytesToStorage(source, taskId, mimeType)
+  const resultId = await insertResultAndCost({
+    taskId,
+    savedPath: raw.url,
+    model,
+    referenceCount,
+    subtemplateId,
+    outputWidth,
+    outputHeight
+  })
+
+  try {
+    const normalizedPath = await saveImageBytesToStorage(
+      source,
+      taskId,
+      outputFormat,
+      outputMaxBytes,
+      { width: outputWidth, height: outputHeight }
+    )
+    const { error: updateError } = await supabase
+      .from('task_results')
+      .update({ image_path: normalizedPath })
+      .eq('id', resultId)
+    if (updateError) throw updateError
+
+    const { error: removeError } = await supabase
+      .storage
+      .from('task-results')
+      .remove([raw.path])
+    if (removeError) {
+      console.error(`[task ${taskId}] 删除 Gemini 原始暂存图失败:`, removeError)
+    }
+    console.log(`[task ${taskId}] Gemini 原图已缩放并替换为 ${outputWidth}x${outputHeight}`)
+    return normalizedPath
+  } catch (e) {
+    console.error(
+      `[task ${taskId}] Gemini 原图缩放失败，保留原始图片作为结果:`,
+      e
+    )
+    return raw.url
+  }
+}
+
+async function saveRawImageBytesToStorage(
+  source: Uint8Array,
+  taskId: string,
+  mimeType: string
+): Promise<{ path: string; url: string }> {
+  const normalizedMime = /^image\/[a-zA-Z0-9.+-]+$/.test(mimeType)
+    ? mimeType.toLowerCase()
+    : 'image/png'
+  const extension = normalizedMime.includes('jpeg') || normalizedMime.includes('jpg')
+    ? 'jpg'
+    : normalizedMime.includes('webp')
+      ? 'webp'
+      : normalizedMime.includes('svg')
+        ? 'svg'
+        : 'png'
+  const path = `results/${taskId}/${crypto.randomUUID()}-source.${extension}`
+  const { error } = await supabase.storage.from('task-results').upload(path, source, {
+    contentType: normalizedMime,
+    upsert: false
+  })
+  if (error) throw new Error(`保存 Gemini 原始图片失败：${error.message}`)
+  const { data } = supabase.storage.from('task-results').getPublicUrl(path)
+  console.log(
+    `[task ${taskId}] Gemini 原始图片已保存：${normalizedMime}，` +
+    `${(source.byteLength / 1024 / 1024).toFixed(2)}MB`
+  )
+  return { path, url: data.publicUrl }
+}
+
 // ---------- 图片转存到 storage（豆包 URL 24h 失效，需转存） ----------
 async function saveImageToStorage(
   imageUrl: string,
@@ -1538,9 +1916,26 @@ async function saveImageBytesToStorage(
   source: Uint8Array,
   taskId: string,
   outputFormat: 'jpeg' | 'png',
-  maxBytes: number
+  maxBytes: number,
+  targetSize?: { width: number; height: number }
 ): Promise<string> {
   const image = await Image.decode(source)
+  if (
+    targetSize &&
+    targetSize.width > 0 &&
+    targetSize.height > 0 &&
+    (image.width !== targetSize.width || image.height !== targetSize.height)
+  ) {
+    image.resize({
+      width: targetSize.width,
+      height: targetSize.height,
+      fit: 'cover',
+      mode: 'bicubic'
+    })
+    console.log(
+      `[task ${taskId}] 结果图已缩放到 ${image.width}x${image.height}`
+    )
+  }
   const encoded = outputFormat === 'png'
     ? await image.encodePNG()
     : await encodeJpegWithinSizeLimit(image, maxBytes)
