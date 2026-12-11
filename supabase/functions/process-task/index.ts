@@ -25,9 +25,9 @@ const FOURS_API_GEMINI_IMAGE_MODELS = new Set([
   'gemini-nano-banana-2.1-c'
 ])
 const FOURS_API_GEMINI_IMAGE_PRICES: Record<string, number> = {
-  'gemini-3.1-flash-image-c': 0.25,
-  'gemini-3-pro-image-c': 0.37,
-  'gemini-nano-banana-2.1-c': 0.25
+  'gemini-3.1-flash-image-c': 0.24,
+  'gemini-3-pro-image-c': 0.36,
+  'gemini-nano-banana-2.1-c': 0.24
 }
 
 interface GeneratedImage {

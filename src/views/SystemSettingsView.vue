@@ -136,7 +136,7 @@ onMounted(load)
               </span>
             </div>
             <div class="pricing-note">
-              豆包按输入图和输出图计费；4SAPI 模型按次计费。Gemini C 系列的站内人民币价格按 4SAPI 页面美元价估算，实际金额以平台账单为准。
+              豆包按输入图和输出图计费；4SAPI 模型按次计费。Gemini C 系列按 4SAPI 当前实际人民币单次价格计费。
               Gemini 图片固定按 2K 生成，系统会先保存原图，再尝试缩放到设置的输出尺寸。
             </div>
           </div>

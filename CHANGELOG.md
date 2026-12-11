@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.1.205] - 2026-12-11
+
+### 修复
+
+- Gemini C 系列模型改为使用 4SAPI 页面显示的当前实际人民币单次价格，不再进行美元汇率估算：
+  - `gemini-3.1-flash-image-c`：¥0.24/次
+  - `gemini-3-pro-image-c`：¥0.36/次
+  - `gemini-nano-banana-2.1-c`：¥0.24/次
+- 系统设置费用说明、任务预计成本、成本流水和月度额度占用同步使用上述人民币价格。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run build` 通过。
+- `deno check` 通过。
+
 ## [0.1.204] - 2026-12-11
 
 ### 新增

@@ -2,8 +2,7 @@
  * 图片模型站内计费配置（元/张）
  *
  * 豆包按输入图 + 输出图计费；4SAPI 按次计费。
- * Gemini C 系列人民币价格按 4SAPI 当前页面美元单次价、按 7.25 汇率向上取整，
- * 仅用于预计费用与额度预占，实际扣费以 4SAPI 账单为准。
+ * Gemini C 系列使用 4SAPI 当前实际人民币单次价格。
  */
 export interface DoubaoImagePrice {
   modelId: string
@@ -18,8 +17,6 @@ export interface DoubaoImagePrice {
   inputPrice: number
   /** 是否首张输入图免费（Seedream 5.0 Pro 规则） */
   inputFirstFree: boolean
-  /** 4SAPI 页面展示的美元单次价格，仅用于说明和价格追溯 */
-  sourcePriceUsd?: number
 }
 
 export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
@@ -73,30 +70,27 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     label: 'Gemini 3.1 Flash Image C',
     provider: 'gemini',
     billingMode: 'per_call',
-    outputPrice: 0.25,
+    outputPrice: 0.24,
     inputPrice: 0,
-    inputFirstFree: true,
-    sourcePriceUsd: 0.034
+    inputFirstFree: true
   },
   {
     modelId: 'gemini-3-pro-image-c',
     label: 'Gemini 3 Pro Image C',
     provider: 'gemini',
     billingMode: 'per_call',
-    outputPrice: 0.37,
+    outputPrice: 0.36,
     inputPrice: 0,
-    inputFirstFree: true,
-    sourcePriceUsd: 0.051
+    inputFirstFree: true
   },
   {
     modelId: 'gemini-nano-banana-2.1-c',
     label: 'Nano Banana 2.1 C',
     provider: 'gemini',
     billingMode: 'per_call',
-    outputPrice: 0.25,
+    outputPrice: 0.24,
     inputPrice: 0,
-    inputFirstFree: true,
-    sourcePriceUsd: 0.034
+    inputFirstFree: true
   }
 ]
 
