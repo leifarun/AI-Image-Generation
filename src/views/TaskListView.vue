@@ -7,6 +7,8 @@ import {
   CircleClose,
   DocumentCopy,
   Download,
+  Lock,
+  Rank,
   Search,
   Setting
 } from '@element-plus/icons-vue'
@@ -96,6 +98,10 @@ const batchSearchVisible = ref(false)
 const batchSearchText = ref('')
 const taskColumnVisibility = reactive<Record<string, boolean>>({})
 const productColumnVisibility = reactive<Record<string, boolean>>({})
+const columnOrders = reactive<Record<'task' | 'product', string[]>>({
+  task: [],
+  product: []
+})
 const exportSelection = reactive<Record<string, boolean>>({})
 const templateName = ref('')
 const columnTemplates = reactive<Record<'task' | 'product', ColumnTemplate[]>>({
@@ -108,6 +114,18 @@ const freezeSettings = reactive<
   task: { leftFrozen: 2, rightFrozen: 1 },
   product: { leftFrozen: 2, rightFrozen: 1 }
 })
+const draftColumnVisibility = reactive<Record<string, boolean>>({})
+const draftColumnOrder = ref<string[]>([])
+const draftLeftFrozen = ref(2)
+const draftRightFrozen = ref(1)
+const draggedColumnField = ref<string | null>(null)
+let columnPointerDrag: {
+  field: string
+  pointerId: number
+  startX: number
+  startY: number
+  dragging: boolean
+} | null = null
 const filterCssVars = {
   '--filter-search-field': `${FILTER_WIDTHS.searchField}px`,
   '--filter-match-mode': `${FILTER_WIDTHS.matchMode}px`,
@@ -428,6 +446,7 @@ interface ListColumnOption {
 interface ColumnTemplate {
   name: string
   visibility: Record<string, boolean>
+  order?: string[]
   leftFrozen: number
   rightFrozen: number
 }
@@ -484,9 +503,42 @@ const currentTemplates = computed(() =>
 const currentFreezeSettings = computed(() =>
   isProductMode.value ? freezeSettings.product : freezeSettings.task
 )
-const exportableColumnOptions = computed(() =>
-  currentColumnOptions.value.filter((column) => column.exportable !== false)
+const currentColumnOrder = computed(() =>
+  isProductMode.value ? columnOrders.product : columnOrders.task
 )
+const currentColumnMap = computed(
+  () => new Map(currentColumnOptions.value.map((column) => [column.field, column]))
+)
+const draftSelectedColumns = computed(() =>
+  draftColumnOrder.value
+    .map((field) => currentColumnMap.value.get(field))
+    .filter(
+      (column): column is ListColumnOption =>
+        Boolean(column && draftColumnVisibility[column.field] !== false)
+    )
+)
+const exportableColumnOptions = computed(() =>
+  currentColumnOrder.value
+    .map((field) => currentColumnMap.value.get(field))
+    .filter(
+      (column): column is ListColumnOption =>
+        Boolean(column && column.exportable !== false)
+    )
+)
+
+function normalizeColumnOrder(
+  options: ListColumnOption[],
+  storedOrder: unknown
+): string[] {
+  const validFields = options.map((column) => column.field)
+  const validSet = new Set(validFields)
+  const order = Array.isArray(storedOrder)
+    ? storedOrder.filter(
+        (field): field is string => typeof field === 'string' && validSet.has(field)
+      )
+    : []
+  return [...new Set([...order, ...validFields])]
+}
 
 function loadColumnPreferences() {
   for (const [mode, options, target] of [
@@ -502,6 +554,13 @@ function loadColumnPreferences() {
     for (const option of options) {
       target[option.field] = stored[option.field] ?? true
     }
+    let storedOrder: unknown = []
+    try {
+      storedOrder = JSON.parse(localStorage.getItem(`column-order:${mode}`) ?? '[]')
+    } catch {
+      storedOrder = []
+    }
+    columnOrders[mode] = normalizeColumnOrder(options, storedOrder)
     try {
       const templates = JSON.parse(localStorage.getItem(`column-templates:${mode}`) ?? '[]')
       columnTemplates[mode] = Array.isArray(templates) ? templates : []
@@ -523,6 +582,10 @@ function saveColumnPreferences() {
   localStorage.setItem(
     `column-config:${mode}`,
     JSON.stringify(currentColumnVisibility.value)
+  )
+  localStorage.setItem(
+    `column-order:${mode}`,
+    JSON.stringify(currentColumnOrder.value)
   )
   localStorage.setItem(
     `column-freeze:${mode}`,
@@ -562,32 +625,94 @@ function applyColumnFreeze() {
   })
 }
 
-function updateFreezeSettings() {
-  applyColumnFreeze()
-  saveColumnPreferences()
-}
-
-function setColumnVisibility(field: string, visible: boolean) {
-  currentColumnVisibility.value[field] = visible
-  if (visible) {
-    void gridRef.value?.showColumn(field)
-  } else {
-    void gridRef.value?.hideColumn(field)
+function openColumnConfiguration() {
+  for (const key of Object.keys(draftColumnVisibility)) {
+    delete draftColumnVisibility[key]
   }
-  applyColumnFreeze()
-  saveColumnPreferences()
+  Object.assign(draftColumnVisibility, currentColumnVisibility.value)
+  draftColumnOrder.value = [...currentColumnOrder.value]
+  draftLeftFrozen.value = currentFreezeSettings.value.leftFrozen
+  draftRightFrozen.value = currentFreezeSettings.value.rightFrozen
+  columnConfigVisible.value = true
 }
 
-function resetColumnVisibility() {
+function setDraftColumnVisibility(field: string, visible: boolean) {
+  draftColumnVisibility[field] = visible
+}
+
+function resetColumnDraft() {
   for (const option of currentColumnOptions.value) {
-    currentColumnVisibility.value[option.field] = true
-    void gridRef.value?.showColumn(option.field)
+    draftColumnVisibility[option.field] = true
   }
+  draftColumnOrder.value = currentColumnOptions.value.map((column) => column.field)
+  draftLeftFrozen.value = 2
+  draftRightFrozen.value = 1
+}
+
+function saveAndApplyColumnConfiguration() {
   const mode = isProductMode.value ? 'product' : 'task'
-  freezeSettings[mode].leftFrozen = 2
-  freezeSettings[mode].rightFrozen = 1
-  applyColumnFreeze()
+  Object.assign(currentColumnVisibility.value, draftColumnVisibility)
+  columnOrders[mode] = [...draftColumnOrder.value]
+  freezeSettings[mode].leftFrozen = draftLeftFrozen.value
+  freezeSettings[mode].rightFrozen = draftRightFrozen.value
   saveColumnPreferences()
+  void applyColumnConfiguration()
+  columnConfigVisible.value = false
+  ElMessage.success('列配置已保存并应用')
+}
+
+function finishColumnPointerDrag() {
+  draggedColumnField.value = null
+  document.removeEventListener('pointermove', handleColumnPointerMove)
+  document.removeEventListener('pointerup', handleColumnPointerUp)
+  document.removeEventListener('pointercancel', handleColumnPointerUp)
+  columnPointerDrag = null
+}
+
+function handleColumnPointerDown(event: PointerEvent, field: string) {
+  if (event.button !== 0) return
+  columnPointerDrag = {
+    field,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    dragging: false
+  }
+  document.addEventListener('pointermove', handleColumnPointerMove, { passive: true })
+  document.addEventListener('pointerup', handleColumnPointerUp)
+  document.addEventListener('pointercancel', handleColumnPointerUp)
+}
+
+function handleColumnPointerMove(event: PointerEvent) {
+  const drag = columnPointerDrag
+  if (!drag || drag.pointerId !== event.pointerId) return
+  if (!drag.dragging) {
+    const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY)
+    if (distance < 4) return
+    drag.dragging = true
+    draggedColumnField.value = drag.field
+  }
+  const target = (document.elementFromPoint(event.clientX, event.clientY) as Element | null)
+    ?.closest<HTMLElement>('[data-column-field]')
+  const targetField = target?.dataset.columnField
+  if (!targetField || targetField === drag.field) return
+
+  const fromIndex = draftColumnOrder.value.indexOf(drag.field)
+  const targetIndex = draftColumnOrder.value.indexOf(targetField)
+  if (fromIndex < 0 || targetIndex < 0) return
+  const rect = target.getBoundingClientRect()
+  let insertIndex = event.clientY < rect.top + rect.height / 2
+    ? targetIndex
+    : targetIndex + 1
+  if (fromIndex < insertIndex) insertIndex -= 1
+  if (fromIndex === insertIndex) return
+  const [moving] = draftColumnOrder.value.splice(fromIndex, 1)
+  draftColumnOrder.value.splice(insertIndex, 0, moving)
+}
+
+function handleColumnPointerUp(event: PointerEvent) {
+  if (!columnPointerDrag || columnPointerDrag.pointerId !== event.pointerId) return
+  finishColumnPointerDrag()
 }
 
 function saveColumnTemplate() {
@@ -597,11 +722,22 @@ function saveColumnTemplate() {
     return
   }
   const mode = isProductMode.value ? 'product' : 'task'
+  const visibility = columnConfigVisible.value
+    ? { ...draftColumnVisibility }
+    : { ...currentColumnVisibility.value }
+  const order = columnConfigVisible.value
+    ? [...draftColumnOrder.value]
+    : [...currentColumnOrder.value]
   const template: ColumnTemplate = {
     name,
-    visibility: { ...currentColumnVisibility.value },
-    leftFrozen: freezeSettings[mode].leftFrozen,
-    rightFrozen: freezeSettings[mode].rightFrozen
+    visibility,
+    order,
+    leftFrozen: columnConfigVisible.value
+      ? draftLeftFrozen.value
+      : freezeSettings[mode].leftFrozen,
+    rightFrozen: columnConfigVisible.value
+      ? draftRightFrozen.value
+      : freezeSettings[mode].rightFrozen
   }
   const index = columnTemplates[mode].findIndex((item) => item.name === name)
   if (index >= 0) columnTemplates[mode][index] = template
@@ -612,12 +748,17 @@ function saveColumnTemplate() {
 }
 
 function applyColumnTemplate(template: ColumnTemplate) {
-  const mode = isProductMode.value ? 'product' : 'task'
-  Object.assign(currentColumnVisibility.value, template.visibility)
-  freezeSettings[mode].leftFrozen = template.leftFrozen
-  freezeSettings[mode].rightFrozen = template.rightFrozen
-  applyColumnVisibility()
-  saveColumnPreferences()
+  for (const key of Object.keys(draftColumnVisibility)) {
+    delete draftColumnVisibility[key]
+  }
+  Object.assign(draftColumnVisibility, template.visibility)
+  draftColumnOrder.value = normalizeColumnOrder(
+    currentColumnOptions.value,
+    template.order ?? currentColumnOrder.value
+  )
+  draftLeftFrozen.value = template.leftFrozen
+  draftRightFrozen.value = template.rightFrozen
+  ElMessage.success('模板已载入，点击“保存并应用”后生效')
 }
 
 function deleteColumnTemplate(template: ColumnTemplate) {
@@ -826,6 +967,40 @@ const productColumns: VxeGridProps['columns'] = [
   { field: 'action', title: '操作', width: TABLE_WIDTHS.action, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
 ]
 
+function orderGridColumns(
+  baseColumns: VxeGridProps['columns'],
+  order: string[]
+): VxeGridProps['columns'] {
+  const columns = baseColumns ?? []
+  const fieldColumns = new Map(
+    columns
+      .filter((column) => typeof column.field === 'string')
+      .map((column) => [column.field as string, column])
+  )
+  const specialColumns = columns.filter((column) => typeof column.field !== 'string')
+  return [
+    ...specialColumns,
+    ...order
+      .map((field) => fieldColumns.get(field))
+      .filter((column): column is NonNullable<typeof column> => Boolean(column))
+  ]
+}
+
+const currentGridColumns = computed<VxeGridProps['columns']>(() =>
+  orderGridColumns(
+    isProductMode.value ? productColumns : gridOptions.columns,
+    currentColumnOrder.value
+  )
+)
+
+async function applyColumnConfiguration() {
+  await nextTick()
+  void gridRef.value?.loadColumn(currentGridColumns.value ?? [])
+  await nextTick()
+  applyColumnVisibility()
+  gridRef.value?.recalculate()
+}
+
 watch(gridHeight, (height) => {
   gridOptions.height = height
   gridRef.value?.recalculate()
@@ -833,9 +1008,7 @@ watch(gridHeight, (height) => {
 
 watch(isProductMode, async () => {
   clearSelection()
-  await nextTick()
-  applyColumnVisibility()
-  gridRef.value?.recalculate()
+  await applyColumnConfiguration()
 })
 </script>
 
@@ -1020,7 +1193,7 @@ watch(isProductMode, async () => {
                 circle
                 class="column-config-button"
                 :icon="Setting"
-                @click="columnConfigVisible = true"
+                @click="openColumnConfiguration"
               />
             </el-tooltip>
             <el-tooltip content="自定义导出">
@@ -1038,7 +1211,7 @@ watch(isProductMode, async () => {
       <vxe-grid
         ref="gridRef"
         v-bind="gridOptions"
-        :columns="isProductMode ? productColumns : gridOptions.columns"
+        :columns="currentGridColumns"
         :data="tableData"
         :loading="loading"
         :pager-config="{ ...gridOptions.pagerConfig, total, currentPage: page.current, pageSize: page.size }"
@@ -1207,10 +1380,13 @@ watch(isProductMode, async () => {
     <el-dialog
       v-model="columnConfigVisible"
       title="列配置"
-      width="560px"
+      width="760px"
       align-center
+      @closed="finishColumnPointerDrag"
     >
-      <div class="column-config-tip">勾选需要展示的列，固定列为必选。</div>
+      <div class="column-config-tip">
+        勾选需要展示的列；右侧拖动可调整顺序，锁定列必选但仍可调整位置。
+      </div>
       <div class="column-template-row">
         <el-input
           v-model="templateName"
@@ -1237,35 +1413,66 @@ watch(isProductMode, async () => {
         <span class="column-config-tip">冻结列：</span>
         <span>左侧</span>
         <el-input-number
-          v-model="currentFreezeSettings.leftFrozen"
+          v-model="draftLeftFrozen"
           :min="0"
           :max="8"
           size="small"
-          @change="updateFreezeSettings"
         />
         <span>右侧</span>
         <el-input-number
-          v-model="currentFreezeSettings.rightFrozen"
+          v-model="draftRightFrozen"
           :min="0"
           :max="8"
           size="small"
-          @change="updateFreezeSettings"
         />
       </div>
-      <div class="column-config-list">
-        <el-checkbox
-          v-for="column in currentColumnOptions"
-          :key="`config-${column.field}`"
-          :model-value="currentColumnVisibility[column.field] !== false"
-          :disabled="column.locked"
-          @change="setColumnVisibility(column.field, Boolean($event))"
-        >
-          {{ column.title }}
-        </el-checkbox>
+      <div class="column-config-layout">
+        <section class="column-config-section">
+          <div class="column-config-section-title">显示字段</div>
+          <div class="column-config-list">
+            <el-checkbox
+              v-for="column in currentColumnOptions"
+              :key="`config-${column.field}`"
+              :model-value="draftColumnVisibility[column.field] !== false"
+              :disabled="column.locked"
+              @change="setDraftColumnVisibility(column.field, Boolean($event))"
+            >
+              {{ column.title }}
+            </el-checkbox>
+          </div>
+        </section>
+        <section class="column-config-section">
+          <div class="column-config-head">
+            <span class="column-config-section-title">
+              已选（{{ draftSelectedColumns.length }}）
+            </span>
+            <span class="column-config-tip">拖动调整顺序</span>
+          </div>
+          <div class="selected-column-list">
+            <div
+              v-for="(column, index) in draftSelectedColumns"
+              :key="`selected-${column.field}`"
+              class="selected-column-item"
+              :class="{ 'is-dragging': draggedColumnField === column.field }"
+              :data-column-field="column.field"
+              @pointerdown="handleColumnPointerDown($event, column.field)"
+            >
+              <el-icon class="selected-column-drag"><Rank /></el-icon>
+              <span class="selected-column-index">{{ index + 1 }}</span>
+              <span class="selected-column-title">{{ column.title }}</span>
+              <el-icon v-if="column.locked" class="selected-column-lock" title="必选列">
+                <Lock />
+              </el-icon>
+            </div>
+          </div>
+        </section>
       </div>
       <template #footer>
-        <el-button @click="resetColumnVisibility">恢复默认</el-button>
-        <el-button type="primary" @click="columnConfigVisible = false">完成</el-button>
+        <el-button @click="resetColumnDraft">恢复默认</el-button>
+        <el-button @click="columnConfigVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveAndApplyColumnConfiguration">
+          保存并应用
+        </el-button>
       </template>
     </el-dialog>
 
@@ -1614,6 +1821,90 @@ watch(isProductMode, async () => {
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+.column-config-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.column-config-section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e7ebf0;
+  border-radius: 6px;
+  background: #fafbfc;
+}
+
+.column-config-section-title {
+  color: #3f4854;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.column-config-section > .column-config-section-title {
+  margin-bottom: 10px;
+}
+
+.selected-column-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.selected-column-item {
+  height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid #ebedf0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4f5965;
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition:
+    background-color 0.15s ease,
+    opacity 0.15s ease,
+    transform 0.15s ease;
+
+  &:hover {
+    background: #f1f6fd;
+  }
+
+  &.is-dragging {
+    opacity: 0.65;
+    transform: scale(0.985);
+    background: #eaf3ff;
+    cursor: grabbing;
+  }
+}
+
+.selected-column-drag {
+  flex-shrink: 0;
+  color: #a8b0ba;
+}
+
+.selected-column-index {
+  width: 24px;
+  flex-shrink: 0;
+  color: #9ca5b0;
+  text-align: right;
+}
+
+.selected-column-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selected-column-lock {
+  flex-shrink: 0;
+  color: #b58b25;
 }
 
 .saved-template-row,
