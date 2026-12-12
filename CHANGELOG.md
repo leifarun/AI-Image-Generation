@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+## [0.1.209] - 2026-12-12
+
+### 数据库
+
+- 在 Supabase 执行 `0073_performance_and_migration_tracking.sql`：新增任务列表常用索引、结果明细索引和 `schema_migrations` 迁移记录表。
+
+### 部署
+
+- `process-task` 多文件版本（`index.ts` + `model-pricing.ts`）已通过 Supabase Dashboard 重新部署。
+- 健康检查返回 HTTP 200 和 `{"ok":true,"service":"process-task"}`。
+
 ## [0.1.208] - 2026-12-12
 
 ### 新增
