@@ -237,10 +237,10 @@ async function loadThumbnails(rows: TaskRow[]) {
 
     const paths = resultImagesLoaded
       ? orderedGeneratedImagePaths(row, generatedImages)
-      : (row.result_image_paths?.length
-          ? row.result_image_paths
-          : row.first_result_image
-            ? [row.first_result_image]
+      : (row.result_thumbnail_paths?.length
+          ? row.result_thumbnail_paths
+          : row.first_result_thumbnail
+            ? [row.first_result_thumbnail]
             : []
         ).filter(Boolean)
     if (!paths.length) continue
@@ -273,10 +273,10 @@ function orderedGeneratedImagePaths(
 ): string[] {
   if (!images.length) {
     return (
-      row.result_image_paths?.length
-        ? row.result_image_paths
-        : row.first_result_image
-          ? [row.first_result_image]
+      row.result_thumbnail_paths?.length
+        ? row.result_thumbnail_paths
+        : row.first_result_thumbnail
+          ? [row.first_result_thumbnail]
           : []
     ).filter(Boolean)
   }

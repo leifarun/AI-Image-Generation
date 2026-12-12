@@ -29,6 +29,11 @@ interface GeneratedImage {
   mimeType?: string
 }
 
+interface SavedImageResult {
+  imagePath: string
+  thumbnailPath: string
+}
+
 const FALLBACK_DOUBAO_MODEL = Deno.env.get('DOUBAO_MODEL') || 'doubao-seedream-5-5-261028'
 // 平台单次后台任务硬上限约 150 秒；模型请求提前 40 秒结束，
 // 给保存结果/写入失败状态留出余量，避免被平台直接终止后卡在 generating。
@@ -611,6 +616,7 @@ async function handleTask(taskId: string): Promise<void> {
         )
     console.log(`[task ${taskId}] 第 ${index + 1} 张模型返回成功，模型=${generationModel}`)
     let savedPath: string
+    let saved: SavedImageResult | null = null
     if (isGeminiImageModel(generationModel)) {
       const elapsedMs = Date.now() - handleStart
       const remainingBudgetMs = Math.max(5_000, EDGE_WALL_CLOCK_LIMIT_MS - elapsedMs)
@@ -628,23 +634,25 @@ async function handleTask(taskId: string): Promise<void> {
         downloadTimeoutMs: saveBudgetMs
       })
     } else if (generatedImage.b64) {
-      savedPath = await saveImageBytesToStorage(
+      saved = await saveImageBytesToStorage(
         decodeBase64ToBytes(generatedImage.b64),
         taskId,
         runtimeSettings.outputFormat,
         runtimeSettings.outputMaxBytes
       )
+      savedPath = saved.imagePath
     } else if (generatedImage.url) {
       const elapsedMs = Date.now() - handleStart
       const remainingBudgetMs = Math.max(5_000, EDGE_WALL_CLOCK_LIMIT_MS - elapsedMs)
       const saveBudgetMs = Math.min(RESULT_IMAGE_DOWNLOAD_TIMEOUT_MS, remainingBudgetMs)
-      savedPath = await saveImageToStorage(
+      saved = await saveImageToStorage(
         generatedImage.url,
         taskId,
         runtimeSettings.outputFormat,
         runtimeSettings.outputMaxBytes,
         saveBudgetMs
       )
+      savedPath = saved.imagePath
     } else {
       throw new Error('图片模型 API 未返回图片')
     }
@@ -653,6 +661,7 @@ async function handleTask(taskId: string): Promise<void> {
       await insertResultAndCost({
         taskId,
         savedPath,
+        thumbnailPath: saved?.thumbnailPath ?? savedPath,
         model: generationModel,
         referenceCount: referenceImages.length,
         subtemplateId: child?.id ?? null,
@@ -1710,6 +1719,7 @@ async function readBodyWithTimeout(resp: Response, timeoutMs: number): Promise<U
 interface InsertResultOptions {
   taskId: string
   savedPath: string
+  thumbnailPath: string
   model: string
   referenceCount: number
   subtemplateId: string | null
@@ -1721,6 +1731,7 @@ async function insertResultAndCost(options: InsertResultOptions): Promise<string
   const {
     taskId,
     savedPath,
+    thumbnailPath,
     model,
     referenceCount,
     subtemplateId,
@@ -1732,6 +1743,7 @@ async function insertResultAndCost(options: InsertResultOptions): Promise<string
     .insert({
       task_id: taskId,
       image_path: savedPath,
+      thumbnail_path: thumbnailPath,
       model,
       reference_count: referenceCount,
       subtemplate_id: subtemplateId,
@@ -1810,6 +1822,7 @@ async function persistGeminiImageWithFallback(
   const resultId = await insertResultAndCost({
     taskId,
     savedPath: raw.url,
+    thumbnailPath: raw.url,
     model,
     referenceCount,
     subtemplateId,
@@ -1818,7 +1831,7 @@ async function persistGeminiImageWithFallback(
   })
 
   try {
-    const normalizedPath = await saveImageBytesToStorage(
+    const normalized = await saveImageBytesToStorage(
       source,
       taskId,
       outputFormat,
@@ -1827,7 +1840,10 @@ async function persistGeminiImageWithFallback(
     )
     const { error: updateError } = await supabase
       .from('task_results')
-      .update({ image_path: normalizedPath })
+      .update({
+        image_path: normalized.imagePath,
+        thumbnail_path: normalized.thumbnailPath
+      })
       .eq('id', resultId)
     if (updateError) throw updateError
 
@@ -1839,7 +1855,7 @@ async function persistGeminiImageWithFallback(
       console.error(`[task ${taskId}] 删除 Gemini 原始暂存图失败:`, removeError)
     }
     console.log(`[task ${taskId}] Gemini 原图已缩放并替换为 ${outputWidth}x${outputHeight}`)
-    return normalizedPath
+    return normalized.imagePath
   } catch (e) {
     console.error(
       `[task ${taskId}] Gemini 原图缩放失败，保留原始图片作为结果:`,
@@ -1867,6 +1883,7 @@ async function saveRawImageBytesToStorage(
   const path = `results/${taskId}/${crypto.randomUUID()}-source.${extension}`
   const { error } = await supabase.storage.from('task-results').upload(path, source, {
     contentType: normalizedMime,
+    cacheControl: '31536000',
     upsert: false
   })
   if (error) throw new Error(`保存 Gemini 原始图片失败：${error.message}`)
@@ -1885,7 +1902,7 @@ async function saveImageToStorage(
   outputFormat: 'jpeg' | 'png',
   maxBytes: number,
   timeoutMs: number
-): Promise<string> {
+): Promise<SavedImageResult> {
   const deadline = Date.now() + timeoutMs
   const remainingMs = () => Math.max(1_000, deadline - Date.now())
 
@@ -1902,7 +1919,7 @@ async function saveImageBytesToStorage(
   outputFormat: 'jpeg' | 'png',
   maxBytes: number,
   targetSize?: { width: number; height: number }
-): Promise<string> {
+): Promise<SavedImageResult> {
   const image = await Image.decode(source)
   if (
     targetSize &&
@@ -1930,9 +1947,11 @@ async function saveImageBytesToStorage(
   }
 
   const extension = outputFormat === 'jpeg' ? 'jpg' : 'png'
-  const path = `results/${taskId}/${crypto.randomUUID()}.${extension}`
+  const resultId = crypto.randomUUID()
+  const path = `results/${taskId}/${resultId}.${extension}`
   const { error } = await supabase.storage.from('task-results').upload(path, encoded, {
     contentType: outputFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
+    cacheControl: '31536000',
     upsert: false
   })
   if (error) throw new Error(`保存图片失败：${error.message}`)
@@ -1941,9 +1960,41 @@ async function saveImageBytesToStorage(
     `${(encoded.byteLength / 1024 / 1024).toFixed(2)}MB`
   )
 
-  // 返回可访问的公开 URL
+  // 缩略图单独保存，列表与相册不再下载 1600px 原图。
+  if (Math.max(image.width, image.height) > 320) {
+    image.resize({
+      width: 320,
+      height: 320,
+      fit: 'inside',
+      mode: 'bicubic'
+    })
+  }
+  const thumbnail = await image.encodeJPEG({
+    quality: 82,
+    subsampling: '4:2:0',
+    background: 0xffffffff,
+    gainMap: false
+  })
+  const thumbnailPath = `results/${taskId}/${resultId}-thumb.jpg`
+  const { error: thumbnailError } = await supabase.storage
+    .from('task-results')
+    .upload(thumbnailPath, thumbnail, {
+      contentType: 'image/jpeg',
+      cacheControl: '31536000',
+      upsert: false
+    })
+  if (thumbnailError) {
+    console.error(`[task ${taskId}] 缩略图保存失败，回退到原图:`, thumbnailError)
+  }
+
   const { data: urlData } = supabase.storage.from('task-results').getPublicUrl(path)
-  return urlData.publicUrl
+  const { data: thumbnailUrlData } = supabase.storage
+    .from('task-results')
+    .getPublicUrl(thumbnailPath)
+  return {
+    imagePath: urlData.publicUrl,
+    thumbnailPath: thumbnailError ? urlData.publicUrl : thumbnailUrlData.publicUrl
+  }
 }
 
 async function encodeJpegWithinSizeLimit(image: Image, maxBytes: number): Promise<Uint8Array> {

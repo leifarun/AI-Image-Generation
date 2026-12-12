@@ -42,7 +42,9 @@ export interface TaskRow {
   first_started_at: string | null
   first_completed_at: string | null
   first_result_image: string | null
+  first_result_thumbnail: string | null
   result_image_paths?: string[] | null
+  result_thumbnail_paths?: string[] | null
   /** 关联查询得到的模板名与提交人姓名 */
   template_name?: string
   submitter_name?: string
@@ -54,6 +56,7 @@ export interface TaskRow {
 export interface TaskResultRow {
   id: string
   image_path: string | null
+  thumbnail_path: string | null
   model: string | null
   reference_count: number
   subtemplate_id: string | null
@@ -64,6 +67,7 @@ export interface TaskResultRow {
 export interface TaskResultImage {
   task_id: string
   image_path: string
+  thumbnail_path?: string | null
   subtemplate_id: string | null
   created_at: string
 }
@@ -76,7 +80,7 @@ export async function fetchTaskResultImages(
   const supabase = requireSupabase()
   const { data, error } = await supabase
     .from('task_results')
-    .select('task_id, image_path, subtemplate_id, created_at')
+    .select('task_id, image_path, thumbnail_path, subtemplate_id, created_at')
     .in('task_id', taskIds)
     .eq('status', 'succeeded')
     .not('image_path', 'is', null)
@@ -86,7 +90,10 @@ export async function fetchTaskResultImages(
   const grouped: Record<string, TaskResultImage[]> = {}
   for (const row of (data ?? []) as TaskResultImage[]) {
     if (!row.image_path) continue
-    ;(grouped[row.task_id] ??= []).push(row)
+    ;(grouped[row.task_id] ??= []).push({
+      ...row,
+      image_path: row.thumbnail_path || row.image_path
+    })
   }
   return grouped
 }
@@ -290,7 +297,7 @@ export async function fetchTaskDetail(id: string): Promise<
 
   const { data: results, error: resError } = await supabase
     .from('task_results')
-    .select('id, image_path, model, reference_count, subtemplate_id, status, error_message')
+    .select('id, image_path, thumbnail_path, model, reference_count, subtemplate_id, status, error_message')
     .eq('task_id', id)
     .order('created_at', { ascending: true })
   if (resError) throw new Error(resError.message)
@@ -460,13 +467,26 @@ function extractResultPath(stored: string): string | null {
   return null
 }
 
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
+const SIGNED_URL_TTL_MS = 55 * 60 * 1000
+
 /** 结果图存在私有桶，批量生成临时签名地址（减少请求次数） */
 export async function resolveTaskResultUrls(imagePaths: string[]): Promise<string[]> {
   if (!imagePaths.length) return []
   const supabase = requireSupabase()
+  const now = Date.now()
+  imagePaths.forEach((stored) => {
+    const path = extractResultPath(stored)
+    if (!path) return
+    const cached = signedUrlCache.get(path)
+    if (cached && cached.expiresAt <= now) signedUrlCache.delete(path)
+  })
   const resolved: Array<string | null> = imagePaths.map((stored) => {
     if (stored.includes('/object/sign/')) return stored
     if (stored.startsWith('http') && !stored.includes('/object/public/task-results/')) return stored
+    const path = extractResultPath(stored)
+    const cached = path ? signedUrlCache.get(path) : null
+    if (cached && cached.expiresAt > now) return cached.url
     return null
   })
 
@@ -487,7 +507,13 @@ export async function resolveTaskResultUrls(imagePaths: string[]): Promise<strin
       }
       needed.forEach(({ index, path }) => {
         const signed = byPath.get(path)
-        if (signed) resolved[index] = signed
+        if (signed) {
+          resolved[index] = signed
+          signedUrlCache.set(path, {
+            url: signed,
+            expiresAt: now + SIGNED_URL_TTL_MS
+          })
+        }
       })
     }
     // 批量失败时逐张兜底
@@ -496,7 +522,13 @@ export async function resolveTaskResultUrls(imagePaths: string[]): Promise<strin
       await Promise.all(
         missing.map(async ({ index, path }) => {
           const { data: one } = await supabase.storage.from('task-results').createSignedUrl(path, 3600)
-          if (one?.signedUrl) resolved[index] = one.signedUrl
+          if (one?.signedUrl) {
+            resolved[index] = one.signedUrl
+            signedUrlCache.set(path, {
+              url: one.signedUrl,
+              expiresAt: now + SIGNED_URL_TTL_MS
+            })
+          }
         })
       )
     }
