@@ -39,6 +39,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Unit tests
+        run: npm run test:unit
+
       - name: Typecheck Edge Functions
         run: deno check supabase/functions/process-task/index.ts supabase/functions/manage-staff/index.ts
 
