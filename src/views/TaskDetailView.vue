@@ -26,7 +26,7 @@ import {
   type SopTemplateRow
 } from '@/api/sop'
 import {
-  fetchDefaultDoubaoModel,
+  fetchDefaultImageModel,
   fetchMaxCompetitorImages,
   fetchOutputResolution,
   fetchReferenceImageLimit,
@@ -527,7 +527,7 @@ async function initializeCreate() {
   templates.value = await fetchActiveTemplates()
 
   const results = await Promise.allSettled([
-    fetchDefaultDoubaoModel(),
+    fetchDefaultImageModel(),
     fetchSupportedMarketplaces(),
     fetchMaxCompetitorImages(),
     fetchReferenceImageLimit(),

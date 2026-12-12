@@ -1,6 +1,6 @@
 import { requireSupabase } from '@/api/supabase'
 import {
-  fetchDefaultDoubaoModel,
+  fetchDefaultImageModel,
   fetchMaxCompetitorImages
 } from '@/api/settings'
 
@@ -211,7 +211,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
     imageCount = tpl?.image_count ?? 1
   }
 
-  const model = (input.model?.trim() || await fetchDefaultDoubaoModel()).trim()
+  const model = (input.model?.trim() || await fetchDefaultImageModel()).trim()
   const { data, error } = await supabase
     .from('tasks')
     .insert({

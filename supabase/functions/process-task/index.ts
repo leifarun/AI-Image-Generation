@@ -756,7 +756,7 @@ async function finishTask(
 // 每次处理任务时读取最新设置，前台保存后无需重新部署函数。
 async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
   const keys = [
-    'default_doubao_model',
+    'default_image_model',
     'output_width',
     'output_height',
     'output_format',
@@ -779,9 +779,9 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
   const values = Object.fromEntries(
     (data ?? []).map((row: { key: string; value: unknown }) => [row.key, row.value])
   )
-  const model = typeof values.default_doubao_model === 'string' &&
-      values.default_doubao_model.trim()
-    ? values.default_doubao_model.trim()
+  const model = typeof values.default_image_model === 'string' &&
+      values.default_image_model.trim()
+    ? values.default_image_model.trim()
     : FALLBACK_DOUBAO_MODEL
   const [fallbackOutputWidth, fallbackOutputHeight] = OUTPUT_IMAGE_SIZE
     .split('x')

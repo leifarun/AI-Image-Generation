@@ -41,7 +41,7 @@ async function load() {
 }
 
 async function handleSave() {
-  if (!form.default_doubao_model.trim()) {
+  if (!form.default_image_model.trim()) {
     ElMessage.warning('请选择图片模型')
     return
   }
@@ -91,7 +91,7 @@ onMounted(load)
 
         <el-form-item label="默认图片模型" class="form-span-2">
           <el-select
-            v-model="form.default_doubao_model"
+            v-model="form.default_image_model"
             filterable
             default-first-option
             class="model-select"

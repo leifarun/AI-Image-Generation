@@ -34,14 +34,18 @@ import {
   projectStatus
 } from '@/utils/projectStatus'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
-import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
+import { calcActualCost, formatMoney } from '@/constants/pricing'
 import {
-  formatDate,
-  formatDateTime,
-  formatDurationMs,
-  diffMs,
-  avgGenerationMs
-} from '@/utils/datetime'
+  assetCount,
+  avgText,
+  firstGenerationText,
+  firstQueueText,
+  galleryWidth,
+  modelText,
+  productDataSummary,
+  productImageUrls
+} from '@/utils/taskRow'
+import { formatDate, formatDateTime } from '@/utils/datetime'
 import { useUserStore } from '@/stores/user'
 import { FILTER_WIDTHS, TABLE_WIDTHS } from '@/constants/dimensions'
 import {
@@ -426,46 +430,6 @@ function taskProgress(row: TaskRow): { done: number; total: number } {
     done: Math.min(Number(row.succeeded_count ?? 0), total),
     total
   }
-}
-
-function productImageUrls(row: TaskRow): string[] {
-  return (row.product_images ?? []).filter(Boolean)
-}
-
-function assetCount(row: TaskRow, type: AssetType): number {
-  return hasRequestedAsset(row, type) ? 1 : 0
-}
-
-function modelText(row: TaskRow): string {
-  return formatDoubaoModelLabel(row.model || row.result_models?.[0])
-}
-
-function productDataSummary(row: TaskRow): string {
-  const title = row.product_title?.trim() ?? ''
-  const brand = row.brand_name?.trim() ?? ''
-  const bulletCount = row.product_bullets?.length ?? 0
-  const imageCount = row.product_images?.length ?? 0
-  if (!title && !brand && !bulletCount && !imageCount) return '待抓取'
-  const identity = [brand, title].filter(Boolean).join(' · ')
-  if (identity) return identity
-  return `五点 ${bulletCount} 条 / 图片 ${imageCount} 张`
-}
-
-function firstGenerationText(row: TaskRow): string {
-  return formatDurationMs(diffMs(row.first_started_at, row.first_completed_at))
-}
-
-function firstQueueText(row: TaskRow): string {
-  return formatDurationMs(diffMs(row.created_at, row.first_completed_at))
-}
-
-function avgText(row: TaskRow): string {
-  return formatDurationMs(avgGenerationMs(row.first_started_at, row.first_completed_at, row.image_count))
-}
-
-function galleryWidth(row: TaskRow): number {
-  const count = Math.max(1, productImageUrls(row).length)
-  return Math.min(820, Math.max(220, count * 104 + 16))
 }
 
 interface ListColumnOption {

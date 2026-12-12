@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.1.210] - 2026-12-12
+
+### 变更
+
+- 默认图片模型设置键由 `default_doubao_model` 改名为 `default_image_model`，前端类型、设置保存与读取、任务创建和 Edge Function 同步更新。
+- 新增 `get_default_image_model` 安全读取函数，并保留 `get_default_doubao_model` 作为兼容别名。
+
+### 重构
+
+- 从 `TaskListView` 抽出图片、模型名、竞品资料摘要、时间耗时等纯展示函数到 `src/utils/taskRow.ts`，减少列表组件内的重复与体量。
+
+### 数据库
+
+- 新增并执行 `0074_rename_default_image_model.sql`。
+
+### 部署
+
+- `process-task` 已重新部署，健康检查 HTTP 200。
+
 ## [0.1.209] - 2026-12-12
 
 ### 数据库
