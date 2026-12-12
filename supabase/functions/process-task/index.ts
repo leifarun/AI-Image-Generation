@@ -156,15 +156,9 @@ async function processQueue(): Promise<number> {
     try {
       await handleTask(taskId)
     } catch (e) {
-      // 处理中途崩溃 → 立即把任务重置回 queued，避免僵尸
+      // 处理中途崩溃 → 记录重试次数，达到上限后标记失败，避免无限重试
       console.error('handleTask 异常，重置任务', taskId, e)
-      const { error: resetError } = await supabase.from('tasks').update({
-        status: 'queued',
-        error_message: `处理中断：${String(e).slice(0, 200)}`
-      }).eq('id', taskId)
-      if (resetError) {
-        console.error(`[task ${taskId}] 重置回 queued 时写库失败:`, resetError)
-      }
+      await requeueOrFailTask(taskId, `处理中断：${String(e).slice(0, 200)}`)
     }
     processed++
   }
@@ -172,15 +166,40 @@ async function processQueue(): Promise<number> {
   return processed
 }
 
+// 记录一次失败并决定是重新排队还是最终失败；重试超过上限后不再自动排队。
+async function requeueOrFailTask(taskId: string, message: string): Promise<void> {
+  const { data: task } = await supabase
+    .from('tasks')
+    .select('retry_count')
+    .eq('id', taskId)
+    .maybeSingle()
+  const nextCount = (Number(task?.retry_count ?? 0) || 0) + 1
+  const fatal = nextCount >= 3
+  const { error } = await supabase.from('tasks').update(
+    fatal
+      ? { status: 'failed', error_message: message }
+      : { status: 'queued', retry_count: nextCount, error_message: message }
+  ).eq('id', taskId)
+  if (error) {
+    console.error(`[task ${taskId}] 失败重试状态写库失败:`, error)
+  }
+}
+
 // 自愈：把超过 Edge Function 硬时限仍停在 generating 的任务重置回 queued。
 // 当前项目按 150 秒平台硬上限运行，165 秒后视为进程已被平台终止。
 async function healStuckTasks(): Promise<void> {
   const cutoff = new Date(Date.now() - 165_000).toISOString()
-  const { error } = await supabase.from('tasks').update({ status: 'queued', error_message: null })
+  const { data: stuck, error } = await supabase
+    .from('tasks')
+    .select('id')
     .eq('status', 'generating')
     .lt('updated_at', cutoff)
   if (error) {
-    console.error('[自愈] 重置卡死任务时写库失败:', error)
+    console.error('[自愈] 读取卡死任务失败:', error)
+    return
+  }
+  for (const task of stuck ?? []) {
+    await requeueOrFailTask(task.id, '生成超时，已自动重新排队')
   }
 }
 
@@ -1773,7 +1792,8 @@ async function insertResultAndCost(options: InsertResultOptions): Promise<string
     })
   if (costInsertError) {
     console.error(`[task ${taskId}] 写入成本流水失败:`, costInsertError)
-    throw new Error(`写入成本流水失败：${costInsertError.message}`)
+    // 结果已经成功保存，成本流水失败不应再抛错，否则会在上层插入第二条失败结果。
+    // 先保留成功结果并记录日志，成本流水可后续补录。
   }
   return insertedResult.id
 }
