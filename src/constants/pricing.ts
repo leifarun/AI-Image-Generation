@@ -1,116 +1,23 @@
-/**
- * 图片模型站内计费配置（元/张）
- *
- * 豆包按输入图 + 输出图计费；4SAPI 按次计费。
- * Gemini C 系列使用 4SAPI 当前实际人民币单次价格。
- */
-export interface DoubaoImagePrice {
-  modelId: string
-  label: string
-  /** 模型供应商 */
-  provider: 'doubao' | '4sapi' | 'gemini'
-  /** input_output：输入图+输出图计费；per_call：每次固定价格 */
-  billingMode: 'input_output' | 'per_call'
-  /** 单张输出图价格 */
-  outputPrice: number
-  /** 单张输入参考图价格（0 表示免费） */
-  inputPrice: number
-  /** 是否首张输入图免费（Seedream 5.0 Pro 规则） */
-  inputFirstFree: boolean
+import {
+  DOUBAO_IMAGE_PRICES,
+  FALLBACK_DOUBAO_MODEL_ID,
+  IMAGE_MODEL_PRICES,
+  MAX_REFERENCE_IMAGES,
+  getImageModelPrice,
+  type DoubaoImagePrice
+} from '../../supabase/functions/process-task/model-pricing'
+
+export {
+  DOUBAO_IMAGE_PRICES,
+  FALLBACK_DOUBAO_MODEL_ID,
+  IMAGE_MODEL_PRICES,
+  MAX_REFERENCE_IMAGES,
+  getImageModelPrice,
+  type DoubaoImagePrice
 }
 
-export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
-  {
-    modelId: 'doubao-seedream-5-5-261028',
-    label: 'Seedream 5.5',
-    provider: 'doubao',
-    billingMode: 'input_output',
-    outputPrice: 0.13,
-    inputPrice: 0.05,
-    inputFirstFree: false
-  },
-  {
-    modelId: 'doubao-seedream-5-0-pro-260628',
-    label: 'Seedream 5.0 Pro',
-    provider: 'doubao',
-    billingMode: 'input_output',
-    outputPrice: 0.3,
-    inputPrice: 0.02,
-    inputFirstFree: true
-  },
-  {
-    modelId: 'doubao-seedream-5-0-flash-260915',
-    label: 'Seedream 5.0 Flash',
-    provider: 'doubao',
-    billingMode: 'input_output',
-    outputPrice: 0.12,
-    inputPrice: 0,
-    inputFirstFree: false
-  },
-  {
-    modelId: 'gpt-image-2.6-flare-c',
-    label: 'GPT Image 2.6 Flare',
-    provider: '4sapi',
-    billingMode: 'per_call',
-    outputPrice: 0.2,
-    inputPrice: 0,
-    inputFirstFree: true
-  },
-  {
-    modelId: 'gpt-image-2.6-sunburst-c',
-    label: 'GPT Image 2.6 Sunburst',
-    provider: '4sapi',
-    billingMode: 'per_call',
-    outputPrice: 0.25,
-    inputPrice: 0,
-    inputFirstFree: true
-  },
-  {
-    modelId: 'gemini-3.1-flash-image-c',
-    label: 'Gemini 3.1 Flash Image C',
-    provider: 'gemini',
-    billingMode: 'per_call',
-    outputPrice: 0.24,
-    inputPrice: 0,
-    inputFirstFree: true
-  },
-  {
-    modelId: 'gemini-3-pro-image-c',
-    label: 'Gemini 3 Pro Image C',
-    provider: 'gemini',
-    billingMode: 'per_call',
-    outputPrice: 0.36,
-    inputPrice: 0,
-    inputFirstFree: true
-  },
-  {
-    modelId: 'gemini-nano-banana-2.1-c',
-    label: 'Nano Banana 2.1 C',
-    provider: 'gemini',
-    billingMode: 'per_call',
-    outputPrice: 0.24,
-    inputPrice: 0,
-    inputFirstFree: true
-  }
-]
-
-export const DOUBAO_IMAGE_PRICES = IMAGE_MODEL_PRICES.filter(
-  (item) => item.provider === 'doubao'
-)
-
-export const FALLBACK_DOUBAO_MODEL_ID = 'doubao-seedream-5-5-261028'
-
-/** Seedream 5.5 / 5.0 系列单次最多附带 10 张参考图 */
-export const MAX_REFERENCE_IMAGES = 10
-
-/** 按模型 ID 查找单价；未知模型回退到 Seedream 5.5 */
 export function getDoubaoImagePrice(modelId: string | null | undefined): DoubaoImagePrice {
-  const id = (modelId ?? '').trim()
-  const exact = IMAGE_MODEL_PRICES.find((item) => item.modelId === id)
-  if (exact) return exact
-
-  const byPrefix = IMAGE_MODEL_PRICES.find((item) => id.startsWith(item.modelId.replace(/-\d{4,}$/, '')))
-  return byPrefix ?? IMAGE_MODEL_PRICES[0]
+  return getImageModelPrice(modelId)
 }
 
 /** 将模型 ID 转成界面标签；未知模型保留原始 ID，避免误标成其他模型。 */

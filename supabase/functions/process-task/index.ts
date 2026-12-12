@@ -6,6 +6,11 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { Image } from 'npm:imagescript@4.0.0'
+import {
+  FOURS_API_GEMINI_IMAGE_MODEL_IDS,
+  FOURS_API_OPENAI_IMAGE_MODEL_IDS,
+  getImageModelPrice
+} from './model-pricing.ts'
 
 // 环境变量（在 Supabase 控制台 Edge Function Secrets 里配置）
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -15,20 +20,8 @@ const ARK_BASE_URL = Deno.env.get('ARK_BASE_URL') || 'https://ark.cn-beijing.vol
 const FOURS_API_KEY = Deno.env.get('FOURS_API_KEY') || Deno.env.get('RELAY_API_KEY') || ''
 const FOURS_API_BASE_URL = Deno.env.get('FOURS_API_BASE_URL') || 'https://4sapi.com'
 
-const FOURS_API_OPENAI_IMAGE_MODELS = new Set([
-  'gpt-image-2.6-flare-c',
-  'gpt-image-2.6-sunburst-c'
-])
-const FOURS_API_GEMINI_IMAGE_MODELS = new Set([
-  'gemini-3.1-flash-image-c',
-  'gemini-3-pro-image-c',
-  'gemini-nano-banana-2.1-c'
-])
-const FOURS_API_GEMINI_IMAGE_PRICES: Record<string, number> = {
-  'gemini-3.1-flash-image-c': 0.24,
-  'gemini-3-pro-image-c': 0.36,
-  'gemini-nano-banana-2.1-c': 0.24
-}
+const FOURS_API_OPENAI_IMAGE_MODELS = new Set(FOURS_API_OPENAI_IMAGE_MODEL_IDS)
+const FOURS_API_GEMINI_IMAGE_MODELS = new Set(FOURS_API_GEMINI_IMAGE_MODEL_IDS)
 
 interface GeneratedImage {
   b64: string | null
@@ -853,13 +846,10 @@ function calculateGenerationCost(
   outputWidth: number,
   outputHeight: number
 ): number {
-  if (isGeminiImageModel(model)) {
-    return roundCost(FOURS_API_GEMINI_IMAGE_PRICES[model] ?? 0.25)
+  const prices = getImageModelPrice(model)
+  if (prices.billingMode === 'per_call') {
+    return roundCost(prices.outputPrice)
   }
-  if (isFoursApiImageModel(model)) {
-    return roundCost(model === 'gpt-image-2.6-sunburst-c' ? 0.25 : 0.2)
-  }
-  const prices = getModelPricing(model)
   const count = Math.max(0, Math.min(referenceCount, 10))
   const billableReferences = prices.inputFirstFree
     ? Math.max(0, count - 1)
@@ -871,32 +861,6 @@ function calculateGenerationCost(
   return roundCost(
     prices.outputPrice * sizeFactor + prices.inputPrice * billableReferences
   )
-}
-
-function getModelPricing(model: string): {
-  outputPrice: number
-  inputPrice: number
-  inputFirstFree: boolean
-} {
-  if (model.startsWith('doubao-seedream-5-5-')) {
-    return { outputPrice: 0.13, inputPrice: 0.05, inputFirstFree: false }
-  }
-  if (model.startsWith('doubao-seedream-5-0-pro-')) {
-    return { outputPrice: 0.3, inputPrice: 0.02, inputFirstFree: true }
-  }
-  if (model.startsWith('doubao-seedream-5-0-flash-')) {
-    return { outputPrice: 0.12, inputPrice: 0, inputFirstFree: false }
-  }
-  if (model.startsWith('doubao-seedream-5-0-')) {
-    return { outputPrice: 0.22, inputPrice: 0, inputFirstFree: false }
-  }
-  if (model.startsWith('doubao-seedream-4-5-')) {
-    return { outputPrice: 0.25, inputPrice: 0, inputFirstFree: false }
-  }
-  if (model.startsWith('doubao-seedream-4-0-')) {
-    return { outputPrice: 0.2, inputPrice: 0, inputFirstFree: false }
-  }
-  return { outputPrice: 0.13, inputPrice: 0.05, inputFirstFree: false }
 }
 
 function roundCost(value: number): number {

@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.1.207] - 2026-12-12
+
+### 重构
+
+- 图片模型清单和单价抽到 `supabase/functions/process-task/model-pricing.ts`，前端和 Edge Function 共用同一份配置，避免双份价格定义漂移。
+- 前端 `pricing.ts` 仅保留费用计算与展示逻辑，模型数据改为从共享文件导入。
+- Edge Function 的费用计算统一读取共享定价，移除内部重复的模型价格分支。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run build` 通过。
+- `deno check` 通过。
+
 ## [0.1.206] - 2026-12-12
 
 ### 修复
