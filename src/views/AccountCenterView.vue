@@ -75,11 +75,17 @@ const totalQuota = computed(
 
 const quotaPercent = computed(() => {
   if (!totalQuota.value) return 0
-  return Math.min(
-    100,
-    Math.max(0, (Number(account.value?.used_quota ?? 0) / totalQuota.value) * 100)
+  return Number(
+    Math.min(
+      100,
+      Math.max(0, (Number(account.value?.used_quota ?? 0) / totalQuota.value) * 100)
+    ).toFixed(2)
   )
 })
+
+function formatQuotaPercent(percent: number): string {
+  return `${Number(percent).toFixed(2)}%`
+}
 
 const canApply = computed(() => account.value?.position !== 'super_admin')
 
@@ -296,6 +302,7 @@ onMounted(load)
         </div>
         <el-progress
           :percentage="quotaPercent"
+          :format="formatQuotaPercent"
           :stroke-width="10"
           :status="quotaPercent >= 100 ? 'exception' : undefined"
         />
