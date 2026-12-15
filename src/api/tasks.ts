@@ -308,7 +308,17 @@ export async function fetchTaskDetail(id: string): Promise<
     .select('id, image_path, thumbnail_path, model, reference_count, subtemplate_id, asset_type, asset_index, status, error_message')
     .eq('task_id', id)
     .order('created_at', { ascending: true })
-  if (resError) throw new Error(resError.message)
+  let resolvedResults: Array<Record<string, unknown>> | null = results
+  if (resError) {
+    // 0076 迁移执行前，task_results 尚无 asset_type / asset_index 字段，回退到旧查询。
+    const { data: legacyResults, error: legacyError } = await supabase
+      .from('task_results')
+      .select('id, image_path, thumbnail_path, model, reference_count, subtemplate_id, status, error_message')
+      .eq('task_id', id)
+      .order('created_at', { ascending: true })
+    if (legacyError) throw new Error(legacyError.message)
+    resolvedResults = legacyResults
+  }
 
   const { data: costEvents, error: costError } = await supabase
     .from('task_cost_events')
@@ -319,7 +329,9 @@ export async function fetchTaskDetail(id: string): Promise<
 
   return {
     ...(data as unknown as TaskRow),
-    results: (results ?? []) as TaskResultRow[],
+    results: (resolvedResults ?? []).map(
+      (row) => ({ ...row, asset_type: row.asset_type ?? 'image' })
+    ) as TaskResultRow[],
     cost_events: (costEvents ?? []) as TaskCostEvent[]
   }
 }
