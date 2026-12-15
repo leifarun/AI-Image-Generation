@@ -30,7 +30,9 @@ const requestedAssetTypes = computed<AssetType[]>(() => {
   const types = detail.value?.requested_asset_types
   return types?.length ? types : ['image']
 })
-const imageResults = computed(() => detail.value?.results ?? [])
+const imageResults = computed(() =>
+  (detail.value?.results ?? []).filter((item) => item.asset_type !== 'aplus')
+)
 const failedImageCount = computed(
   () => (detail.value?.results ?? []).filter((item) => item.status === 'failed').length
 )
@@ -85,9 +87,9 @@ const assetCards = computed(() => [
   {
     type: 'aplus' as const,
     title: 'A+区域',
-    count: 0,
+    count: detail.value?.aplus_count ?? 0,
     requested: requestedAssetTypes.value.includes('aplus'),
-    emptyText: 'A+生成功能待开发',
+    emptyText: '暂无 A+ 生成结果',
     notRequestedText: '未包含 A+ 项目'
   },
   {
@@ -115,7 +117,9 @@ async function loadDetail() {
     detail.value = result
     templates.value = activeTemplates
     const paths = (result.results ?? [])
-      .filter((item) => item.status === 'succeeded' && item.image_path)
+      .filter(
+        (item) => item.asset_type !== 'aplus' && item.status === 'succeeded' && item.image_path
+      )
       .map((item) => item.image_path as string)
     const urls = await resolveTaskResultUrls(paths)
     imageUrls.value = Object.fromEntries(paths.map((path, index) => [path, urls[index] ?? path]))
@@ -224,7 +228,7 @@ onMounted(loadDetail)
                   <span v-else>—</span>
                 </strong>
               </div>
-              <div class="base-cell"><span>A+数量</span><strong>0</strong></div>
+              <div class="base-cell"><span>A+数量</span><strong>{{ detail.aplus_count ?? 0 }}</strong></div>
             </div>
           </section>
 

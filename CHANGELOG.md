@@ -6,6 +6,34 @@
 
 ## [Unreleased]
 
+## [0.1.213] - 2026-12-15
+
+### 新增
+
+- 新增 A+ 全宽长图生成：使用 Gemini 生成一张 1464×3600 的竖向连续长图，在 Edge Function 内切成 6 张 1464×600，作为 Premium A+ 的全宽模块素材。
+- 产品详情页「A+区域」改为可用的生成入口：进入后选择 Gemini 模型、填写卖点 / 设计说明，一键提交生成，并实时展示 6 段切片结果。
+- 产品管理和图片任务详情中的「A+数量 / A+状态」改为按 A+ 结果实时统计，不再固定为待开发。
+
+### 变更
+
+- `task_results` 增加 `asset_type`、`asset_index`，图片与 A+ 结果分别存储；`tasks` 增加 A+ 模型、状态、失败原因与设计说明字段。
+- 新增 `claim_next_aplus_task()`，A+ 与图片使用独立队列；一次函数调用只处理一个生成任务，避免超过平台 150 秒上限。
+- 图片列表的缩略图相册与详情结果只读取 `asset_type = 'image'`，避免混入 A+ 切片。
+
+### 数据库
+
+- 新增并执行 `0076_aplus_full_width.sql`。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run build` 通过。
+- `npm run test:unit` 通过（8 个测试）。
+
+### 部署
+
+- `process-task` 需重新部署；`0076_aplus_full_width.sql` 需在 Supabase SQL Editor 执行。
+
 ## [0.1.212] - 2026-12-15
 
 ### 修复

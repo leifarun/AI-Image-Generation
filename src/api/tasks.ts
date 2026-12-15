@@ -31,6 +31,11 @@ export interface TaskRow {
   display_status?: string
   image_count: number
   requested_asset_types?: AssetType[]
+  aplus_model: string | null
+  aplus_status: string | null
+  aplus_error_message: string | null
+  aplus_note: string | null
+  aplus_count: number
   succeeded_count: number
   failed_count?: number
   result_models: string[] | null
@@ -60,6 +65,8 @@ export interface TaskResultRow {
   model: string | null
   reference_count: number
   subtemplate_id: string | null
+  asset_type: string
+  asset_index: number | null
   status: string
   error_message: string | null
 }
@@ -82,6 +89,7 @@ export async function fetchTaskResultImages(
     .from('task_results')
     .select('task_id, image_path, thumbnail_path, subtemplate_id, created_at')
     .in('task_id', taskIds)
+    .eq('asset_type', 'image')
     .eq('status', 'succeeded')
     .not('image_path', 'is', null)
     .order('created_at', { ascending: true })
@@ -297,7 +305,7 @@ export async function fetchTaskDetail(id: string): Promise<
 
   const { data: results, error: resError } = await supabase
     .from('task_results')
-    .select('id, image_path, thumbnail_path, model, reference_count, subtemplate_id, status, error_message')
+    .select('id, image_path, thumbnail_path, model, reference_count, subtemplate_id, asset_type, asset_index, status, error_message')
     .eq('task_id', id)
     .order('created_at', { ascending: true })
   if (resError) throw new Error(resError.message)
@@ -454,6 +462,28 @@ export async function retryTaskImages(
     p_task_id: id,
     p_subtemplate_ids: subtemplateIds
   })
+  if (error) throw new Error(error.message)
+  void supabase.functions.invoke('process-task').catch(() => {
+    // 触发失败不影响任务状态（cron 也会兜底）
+  })
+}
+
+/** 开始（或重新）生成 A+ 全宽长图：写回模型与说明后入队。 */
+export async function startAplusGeneration(
+  id: string,
+  model: string,
+  note: string
+): Promise<void> {
+  const supabase = requireSupabase()
+  const { error } = await supabase
+    .from('tasks')
+    .update({
+      aplus_model: model.trim(),
+      aplus_note: note.trim() || null,
+      aplus_status: 'queued',
+      aplus_error_message: null
+    })
+    .eq('id', id)
   if (error) throw new Error(error.message)
   void supabase.functions.invoke('process-task').catch(() => {
     // 触发失败不影响任务状态（cron 也会兜底）

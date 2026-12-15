@@ -32,9 +32,19 @@ export function imageProjectStatus(row: TaskRow): string {
   return 'waiting'
 }
 
+export function aplusProjectStatus(row: TaskRow): string {
+  const status = row.aplus_status
+  if (!status) return 'pending_dev'
+  if (status === 'queued' || status === 'generating') return 'waiting'
+  if (status === 'succeeded' || status === 'failed') return status
+  return 'pending_dev'
+}
+
 export function projectStatus(row: TaskRow, type: AssetType): string | null {
   if (!hasRequestedAsset(row, type)) return null
-  return type === 'image' ? imageProjectStatus(row) : 'pending_dev'
+  if (type === 'image') return imageProjectStatus(row)
+  if (type === 'aplus') return aplusProjectStatus(row)
+  return 'pending_dev'
 }
 
 export function enabledProjectStatuses(row: TaskRow): string[] {
