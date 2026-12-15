@@ -224,6 +224,23 @@ async function healStuckTasks(): Promise<void> {
   for (const task of stuck ?? []) {
     await requeueOrFailTask(task.id, '生成超时，已自动重新排队')
   }
+
+  // A+ 使用独立状态，同样处理长时间停在 generating 的僵尸任务。
+  const { data: aplusStuck, error: aplusError } = await supabase
+    .from('tasks')
+    .select('id')
+    .eq('aplus_status', 'generating')
+    .lt('updated_at', cutoff)
+  if (aplusError) {
+    console.error('[自愈] 读取卡死 A+ 任务失败:', aplusError)
+    return
+  }
+  for (const task of aplusStuck ?? []) {
+    await supabase.from('tasks').update({
+      aplus_status: 'queued',
+      aplus_error_message: '生成超时，已自动重新排队'
+    }).eq('id', task.id)
+  }
 }
 
 // 每天最多执行一次的维护：清理超期任务 + 回收孤儿结果图文件。

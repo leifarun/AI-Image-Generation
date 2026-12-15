@@ -115,7 +115,7 @@ export const APLUS_IMAGE_SIZES = ['1K', '2K', '4K'] as const
 
 export type AplusImageSize = (typeof APLUS_IMAGE_SIZES)[number]
 
-export const DEFAULT_APLUS_IMAGE_SIZE: AplusImageSize = '4K'
+export const DEFAULT_APLUS_IMAGE_SIZE: AplusImageSize = '2K'
 
 export const DEFAULT_APLUS_TEMPLATE = [
   '请生成一张用于亚马逊 Premium A+ 的竖向连续长图，整体按 {{图片数量}} 段上下无缝衔接设计，每段最终裁切为 1464x600 像素。',
