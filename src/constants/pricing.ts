@@ -1,18 +1,28 @@
 import {
+  APLUS_DEFAULT_MODEL_ID,
+  APLUS_IMAGE_SIZES,
+  DEFAULT_APLUS_IMAGE_SIZE,
+  DEFAULT_APLUS_TEMPLATE,
   DOUBAO_IMAGE_PRICES,
   FALLBACK_DOUBAO_MODEL_ID,
   IMAGE_MODEL_PRICES,
   MAX_REFERENCE_IMAGES,
   getImageModelPrice,
+  type AplusImageSize,
   type DoubaoImagePrice
 } from '../../supabase/functions/process-task/model-pricing'
 
 export {
+  APLUS_DEFAULT_MODEL_ID,
+  APLUS_IMAGE_SIZES,
+  DEFAULT_APLUS_IMAGE_SIZE,
+  DEFAULT_APLUS_TEMPLATE,
   DOUBAO_IMAGE_PRICES,
   FALLBACK_DOUBAO_MODEL_ID,
   IMAGE_MODEL_PRICES,
   MAX_REFERENCE_IMAGES,
   getImageModelPrice,
+  type AplusImageSize,
   type DoubaoImagePrice
 }
 

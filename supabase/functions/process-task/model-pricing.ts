@@ -108,6 +108,40 @@ export const FOURS_API_GEMINI_IMAGE_MODEL_IDS = [
   'gemini-nano-banana-2.1-c'
 ]
 
+/** A+ 全宽长图相关常量：前端与 Edge Function 共用。 */
+export const APLUS_DEFAULT_MODEL_ID = 'gemini-nano-banana-2.1-c'
+
+export const APLUS_IMAGE_SIZES = ['1K', '2K', '4K'] as const
+
+export type AplusImageSize = (typeof APLUS_IMAGE_SIZES)[number]
+
+export const DEFAULT_APLUS_IMAGE_SIZE: AplusImageSize = '4K'
+
+export const DEFAULT_APLUS_TEMPLATE = [
+  '请生成一张用于亚马逊 Premium A+ 的竖向连续长图，整体按 {{图片数量}} 段上下无缝衔接设计，每段最终裁切为 1464x600 像素。',
+  '',
+  '【竞品品牌】',
+  '{{竞品品牌名}}',
+  '',
+  '【竞品标题】',
+  '{{竞品标题}}',
+  '',
+  '【竞品五点描述】',
+  '{{竞品五点描述}}',
+  '',
+  '【竞品卖点补充】',
+  '{{竞品卖点补充}}',
+  '',
+  '【A+ 设计说明】',
+  '{{A+设计说明}}',
+  '',
+  '设计要求：',
+  '1. 画面是连续长图，段落之间过渡自然、无明显断缝；',
+  '2. 最重要的卖点放在画面中央偏上的安全区，两侧边缘不放关键文字；',
+  '3. 文字只保留简短、大号的关键词，避免大段文字，确保清晰不变形；',
+  '4. 风格统一为高级电商营销视觉，构图专业、留白合理。'
+].join('\n')
+
 /** 按模型 ID 查找单价；未知模型回退到 Seedream 5.5。 */
 export function getImageModelPrice(modelId: string | null | undefined): DoubaoImagePrice {
   const id = (modelId ?? '').trim()

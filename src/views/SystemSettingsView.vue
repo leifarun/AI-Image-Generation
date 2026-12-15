@@ -3,12 +3,18 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   DEFAULT_SYSTEM_SETTINGS,
+  DEFAULT_APLUS_SETTINGS,
+  fetchAplusSettings,
   fetchSystemSettings,
+  saveAplusSettings,
   saveSystemSettings,
+  type AplusSettings,
   type SystemSettings
 } from '@/api/settings'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
 import {
+  APLUS_IMAGE_SIZES,
+  DEFAULT_APLUS_TEMPLATE,
   IMAGE_MODEL_PRICES,
   getImageModelProviderLabel
 } from '@/constants/pricing'
@@ -16,6 +22,9 @@ import {
 const loading = ref(false)
 const saving = ref(false)
 const form = reactive<SystemSettings>({ ...DEFAULT_SYSTEM_SETTINGS })
+const aplusLoading = ref(false)
+const aplusSaving = ref(false)
+const aplusForm = reactive<AplusSettings>({ ...DEFAULT_APLUS_SETTINGS })
 
 const modelOptions = computed(() =>
   IMAGE_MODEL_PRICES.map((item) => ({
@@ -23,6 +32,21 @@ const modelOptions = computed(() =>
     label: `${item.label} · ${getImageModelProviderLabel(item)}`
   }))
 )
+
+const aplusModelOptions = computed(() =>
+  IMAGE_MODEL_PRICES.filter((item) => item.provider === 'gemini').map((item) => ({
+    value: item.modelId,
+    label: item.label
+  }))
+)
+
+const aplusImageSizeOptions = APLUS_IMAGE_SIZES.map((size) => ({
+  value: size,
+  label: `${size}${size === '1K' ? '（更快，细节少）' : size === '2K' ? '（均衡）' : '（更清晰，生成更慢）'}`
+}))
+
+const aplusPlaceholderHint =
+  '占位符：{{图片数量}} {{竞品品牌名}} {{竞品标题}} {{竞品五点描述}} {{竞品卖点补充}} {{A+设计说明}}'
 
 const outputFormatOptions = [
   { value: 'jpeg', label: 'JPEG（.jpg）' },
@@ -57,7 +81,41 @@ async function handleSave() {
   }
 }
 
-onMounted(load)
+async function loadAplus() {
+  aplusLoading.value = true
+  try {
+    Object.assign(aplusForm, await fetchAplusSettings())
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : 'A+ 配置加载失败')
+  } finally {
+    aplusLoading.value = false
+  }
+}
+
+async function handleSaveAplus() {
+  if (!aplusForm.default_model.trim()) {
+    ElMessage.warning('请选择 A+ 默认模型')
+    return
+  }
+  aplusSaving.value = true
+  try {
+    await saveAplusSettings(aplusForm)
+    ElMessage.success('A+ 配置已保存')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存失败')
+  } finally {
+    aplusSaving.value = false
+  }
+}
+
+function restoreAplusTemplate() {
+  aplusForm.template = DEFAULT_APLUS_TEMPLATE
+}
+
+onMounted(() => {
+  void load()
+  void loadAplus()
+})
 </script>
 
 <template>
@@ -245,6 +303,66 @@ onMounted(load)
       </div>
     </el-card>
 
+    <el-card v-loading="aplusLoading" shadow="never">
+      <template #header>
+        <div class="card-head">
+          <span>A+ 全宽长图配置（管理员专属）</span>
+          <el-button type="primary" :loading="aplusSaving" @click="handleSaveAplus">保存 A+ 配置</el-button>
+        </div>
+      </template>
+
+      <el-form :model="aplusForm" label-width="150px" class="settings-form">
+        <el-form-item label="A+ 默认模型">
+          <el-select
+            v-model="aplusForm.default_model"
+            filterable
+            default-first-option
+            class="model-select"
+            placeholder="选择 Gemini 模型"
+          >
+            <el-option
+              v-for="item in aplusModelOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+          <div class="field-help">
+            A+ 长图目前只支持 Gemini 模型；任务生成页仍可逐任务覆盖默认模型。
+          </div>
+        </el-form-item>
+
+        <el-form-item label="长图输出档位">
+          <el-select v-model="aplusForm.image_size" class="compact-select">
+            <el-option
+              v-for="item in aplusImageSizeOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+          <div class="field-help">
+            长图先按所选档位生成，再在云端归一化到 1464×3600 并切成 6 段，每段 1464×600。
+          </div>
+        </el-form-item>
+
+        <el-form-item label="A+ 长图模板" class="form-span-2">
+          <div class="template-box">
+            <el-input
+              v-model="aplusForm.template"
+              type="textarea"
+              :rows="14"
+              placeholder="输入 A+ 长图指令模板"
+            />
+            <el-button link type="primary" @click="restoreAplusTemplate">恢复默认模板</el-button>
+          </div>
+          <div class="field-help">
+            {{ aplusPlaceholderHint }}
+          </div>
+        </el-form-item>
+      </el-form>
+    </el-card>
+
   </div>
 </template>
 
@@ -349,6 +467,14 @@ onMounted(load)
 
 .marketplace-select {
   width: min(650px, 100%);
+}
+
+.template-box {
+  width: min(860px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .sync-tip {

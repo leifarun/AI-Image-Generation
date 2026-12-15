@@ -7,9 +7,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { Image } from 'npm:imagescript@4.0.0'
 import {
+  APLUS_DEFAULT_MODEL_ID,
+  DEFAULT_APLUS_IMAGE_SIZE,
+  DEFAULT_APLUS_TEMPLATE,
   FOURS_API_GEMINI_IMAGE_MODEL_IDS,
   FOURS_API_OPENAI_IMAGE_MODEL_IDS,
-  getImageModelPrice
+  getImageModelPrice,
+  type AplusImageSize
 } from './model-pricing.ts'
 
 // 环境变量（在 Supabase 控制台 Edge Function Secrets 里配置）
@@ -52,7 +56,6 @@ const APLUS_SEGMENT_WIDTH = 1464
 const APLUS_SEGMENT_HEIGHT = 600
 const APLUS_MASTER_WIDTH = APLUS_SEGMENT_WIDTH
 const APLUS_MASTER_HEIGHT = APLUS_SEGMENT_HEIGHT * APLUS_SEGMENTS
-const APLUS_DEFAULT_MODEL = 'gemini-nano-banana-2.1-c'
 
 // 诊断：确认关键环境变量是否注入（不打印明文，只看是否存在）
 console.log('[诊断] SUPABASE_URL 存在:', !!Deno.env.get('SUPABASE_URL'))
@@ -101,6 +104,9 @@ interface RuntimeSettings {
   referenceMaxTotalBytes: number
   maxCompetitorImages: number
   referenceImageLimit: number
+  aplusModel: string
+  aplusImageSize: AplusImageSize
+  aplusTemplate: string
 }
 
 // ---------- 主入口 ----------
@@ -818,7 +824,9 @@ async function handleAplusTask(taskId: string): Promise<void> {
   const runtimeSettings = await resolveRuntimeSettings()
   const model = isGeminiImageModel(t.aplus_model?.trim() ?? '')
     ? t.aplus_model!.trim()
-    : APLUS_DEFAULT_MODEL
+    : isGeminiImageModel(runtimeSettings.aplusModel)
+      ? runtimeSettings.aplusModel
+      : APLUS_DEFAULT_MODEL_ID
 
   if (!t.aplus_model || t.aplus_model.trim() !== model) {
     await supabase.from('tasks').update({ aplus_model: model }).eq('id', taskId)
@@ -893,7 +901,7 @@ async function handleAplusTask(taskId: string): Promise<void> {
     runtimeSettings.referenceImageLimit
   )
 
-  const prompt = buildAplusPrompt({
+  const prompt = buildAplusPrompt(runtimeSettings.aplusTemplate, {
     title: productTitle ?? '',
     brand: productBrand ?? '',
     bullets: productBullets ?? [],
@@ -908,7 +916,8 @@ async function handleAplusTask(taskId: string): Promise<void> {
     model,
     runtimeSettings.timeoutMs,
     APLUS_MASTER_WIDTH,
-    APLUS_MASTER_HEIGHT
+    APLUS_MASTER_HEIGHT,
+    runtimeSettings.aplusImageSize
   )
   console.log(`[A+ ${taskId}] Gemini 返回成功，开始切片`)
 
@@ -922,7 +931,7 @@ async function handleAplusTask(taskId: string): Promise<void> {
   console.log(`[A+ ${taskId}] 处理完成`)
 }
 
-function buildAplusPrompt(ctx: {
+function buildAplusPrompt(template: string, ctx: {
   title: string
   brand: string
   bullets: string[]
@@ -935,29 +944,16 @@ function buildAplusPrompt(ctx: {
     .join('\n')
   const selling = (ctx.sellingPoints ?? '').trim()
   const note = (ctx.note ?? '').trim()
-
-  return [
-    '请生成一张用于亚马逊 Premium A+ 的竖向连续长图。',
-    `整张图按 ${ctx.segments} 个上下衔接的段落设计，每段最终裁切为 1464x600 像素，段落之间画面自然过渡、无明显断缝。`,
-    '请把最重要的卖点元素放在画面中央偏上的安全区，两侧边缘不要放关键文字。',
-    '文字只保留简短、大号的关键词，避免大段文字，确保清晰不变形。',
-    '',
-    '【竞品品牌】',
-    ctx.brand || '（无）',
-    '',
-    '【竞品标题】',
-    ctx.title || '（无）',
-    '',
-    '【竞品五点描述】',
-    bullets || '（无）',
-    '',
-    '【竞品卖点补充】',
-    selling || '（无）',
-    '',
-    note
-      ? `【A+ 设计说明】\n${note}`
-      : '【A+ 设计说明】\n按亚马逊 Premium A+ 全宽长图的常见营销风格设计。'
-  ].join('\n')
+  const data: Record<string, string> = {
+    '图片数量': String(ctx.segments),
+    '竞品品牌名': ctx.brand || '（无）',
+    '竞品标题': ctx.title || '（无）',
+    '竞品五点描述': bullets || '（无）',
+    '竞品卖点补充': selling || '（无）',
+    'A+设计说明': note || '按亚马逊 Premium A+ 全宽长图的常见营销风格设计。'
+  }
+  const pattern = /\{\{(图片数量|竞品品牌名|竞品标题|竞品五点描述|竞品卖点补充|A\+设计说明)\}\}/g
+  return (template || DEFAULT_APLUS_TEMPLATE).replace(pattern, (_, key: string) => data[key] ?? '')
 }
 
 async function downloadGeneratedImageBytes(
@@ -1066,7 +1062,10 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     'reference_jpeg_quality',
     'reference_max_total_mb',
     'max_competitor_images',
-    'reference_image_limit'
+    'reference_image_limit',
+    'default_aplus_model',
+    'aplus_image_size',
+    'aplus_template'
   ]
   const { data, error } = await supabase
     .from('system_settings')
@@ -1120,6 +1119,21 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
   const referenceImageLimit = Math.round(
     numberInRange(values.reference_image_limit, 1, 10, 10)
   )
+  const aplusModel =
+    typeof values.default_aplus_model === 'string' && values.default_aplus_model.trim()
+      ? values.default_aplus_model.trim()
+      : APLUS_DEFAULT_MODEL_ID
+  const aplusImageSize = (
+    values.aplus_image_size === '1K' || values.aplus_image_size === '2K'
+      ? values.aplus_image_size
+      : values.aplus_image_size === '4K'
+        ? '4K'
+        : DEFAULT_APLUS_IMAGE_SIZE
+  ) as AplusImageSize
+  const aplusTemplate =
+    typeof values.aplus_template === 'string' && values.aplus_template.trim()
+      ? values.aplus_template.trim()
+      : DEFAULT_APLUS_TEMPLATE
 
   return {
     model,
@@ -1132,7 +1146,10 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     referenceJpegQuality,
     referenceMaxTotalBytes: referenceMaxTotalMb * 1024 * 1024,
     maxCompetitorImages,
-    referenceImageLimit
+    referenceImageLimit,
+    aplusModel,
+    aplusImageSize,
+    aplusTemplate
   }
 }
 
@@ -1684,13 +1701,17 @@ async function callFoursApiGeminiImage(
   model: string,
   timeoutMs: number,
   outputWidth: number,
-  outputHeight: number
+  outputHeight: number,
+  imageSizeOverride?: AplusImageSize
 ): Promise<GeneratedImage> {
   if (!FOURS_API_KEY) {
     throw new Error('未配置 FOURS_API_KEY，无法调用 4SAPI Gemini 图片模型')
   }
 
   const imageConfig = resolveGeminiImageConfig(outputWidth, outputHeight)
+  if (imageSizeOverride) {
+    imageConfig.imageSize = imageSizeOverride
+  }
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }]
   for (const image of referenceImages ?? []) {
     content.push({

@@ -6,6 +6,28 @@
 
 ## [Unreleased]
 
+## [0.1.214] - 2026-12-15
+
+### 新增
+
+- 首页「全局巡检台」由纯白占位改为「功能待开发中」占位页。
+- 图片配置页新增「A+ 全宽长图配置」：默认 Gemini 模型、输出档位（1K / 2K / 4K）与 A+ 长图模板，模板支持一键恢复默认。
+
+### 变更
+
+- Edge Function 读取 `default_aplus_model`、`aplus_image_size`、`aplus_template`，A+ 生成使用管理员配置的模板与 Gemini 输出档位。
+- A+ 默认模板与常量抽到共享文件，前端和 Edge Function 使用同一份定义。
+
+### 数据库
+
+- 新增并执行 `0077_aplus_settings.sql`。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run build` 通过。
+- `npm run test:unit` 通过（8 个测试）。
+
 ## [0.1.213] - 2026-12-15
 
 ### 新增
