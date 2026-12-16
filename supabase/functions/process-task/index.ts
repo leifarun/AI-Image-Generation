@@ -1021,12 +1021,11 @@ function buildAplusPrompt(template: string, ctx: {
     '竞品五点描述': bullets || '（无）',
     '竞品卖点补充': selling || '（无）',
     '竞品资料': `【竞品品牌】\n${ctx.brand || '（无）'}\n【竞品标题】\n${ctx.title || '（无）'}\n【竞品五点描述】\n${bullets || '（无）'}\n【竞品卖点补充】\n${selling || '（无）'}`,
-    'A+设计说明': note || '按高级电商营销风格设计。',
     '自定义要求': note,
     '纠正参考图': correctionText,
     '违禁词合规红线': complianceText
   }
-  const pattern = /\{\{(图片数量|竞品图片|竞品品牌名|竞品标题|竞品五点描述|竞品卖点补充|竞品资料|A\+设计说明|自定义要求|纠正参考图|违禁词合规红线)\}\}/g
+  const pattern = /\{\{(图片数量|竞品图片|竞品品牌名|竞品标题|竞品五点描述|竞品卖点补充|竞品资料|自定义要求|纠正参考图|违禁词合规红线)\}\}/g
   return (template || DEFAULT_APLUS_TEMPLATE).replace(pattern, (_, key: string) => data[key] ?? '')
 }
 
