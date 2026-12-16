@@ -51,16 +51,10 @@ const router = createRouter({
           redirect: '/products/new'
         },
         {
-          path: 'tasks/aplus',
-          name: 'task-aplus-list',
-          component: () => import('@/views/TaskListView.vue'),
-          meta: { title: NAV_TITLES.aplusGeneration }
-        },
-        {
           path: 'tasks/:id/aplus',
           name: 'task-aplus-detail',
           component: () => import('@/views/AssetGenerationDetailView.vue'),
-          meta: { title: 'A+任务', assetType: 'aplus' }
+          meta: { title: NAV_TITLES.aplusGeneration, assetType: 'aplus' }
         },
         {
           path: 'tasks/:id/video',
@@ -81,12 +75,6 @@ const router = createRouter({
           meta: { title: NAV_TITLES.imageTemplates, requiresAdmin: true }
         },
         {
-          path: 'sop-templates/aplus',
-          name: 'aplus-template-settings',
-          component: () => import('@/views/AplusTemplateView.vue'),
-          meta: { title: 'A+指令模板', requiresAdmin: true }
-        },
-        {
           path: 'settings/staff',
           name: 'staff-accounts',
           component: () => import('@/views/StaffAccountsView.vue'),
@@ -103,12 +91,6 @@ const router = createRouter({
           name: 'system-settings',
           component: () => import('@/views/SystemSettingsView.vue'),
           meta: { title: NAV_TITLES.imageSettings, requiresAdmin: true }
-        },
-        {
-          path: 'settings/aplus',
-          name: 'system-settings-aplus',
-          component: () => import('@/views/AplusSettingsView.vue'),
-          meta: { title: 'A+配置', requiresAdmin: true }
         },
         {
           path: 'account',

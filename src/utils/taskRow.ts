@@ -8,7 +8,6 @@ export function productImageUrls(row: TaskRow): string[] {
 }
 
 export function assetCount(row: TaskRow, type: AssetType): number {
-  if (type === 'aplus') return Number(row.aplus_count ?? 0)
   return hasRequestedAsset(row, type) ? 1 : 0
 }
 

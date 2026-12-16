@@ -351,14 +351,6 @@ onMounted(load)
   width: min(650px, 100%);
 }
 
-.template-box {
-  width: min(860px, 100%);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
 .sync-tip {
   margin-top: 8px;
   font-size: 12px;

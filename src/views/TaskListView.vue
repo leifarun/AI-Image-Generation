@@ -28,14 +28,13 @@ import {
   getStatusLabel
 } from '@/constants/task'
 import {
-  aplusProjectStatus,
   hasRequestedAsset,
   productOverallStatus,
   productProgress,
   projectStatus
 } from '@/utils/projectStatus'
 import { MARKETPLACE_OPTIONS, formatMarketplaceLabel } from '@/constants/marketplace'
-import { calcActualCost, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
+import { calcActualCost, formatMoney } from '@/constants/pricing'
 import {
   assetCount,
   avgText,
@@ -62,10 +61,6 @@ const router = useRouter()
 const route = useRoute()
 const isAdmin = computed(() => userStore.role === 'admin')
 const isProductMode = computed(() => route.name === 'product-list')
-const isAplusMode = computed(() => route.name === 'task-aplus-list')
-const columnMode = computed<'task' | 'product' | 'aplus'>(() =>
-  isProductMode.value ? 'product' : isAplusMode.value ? 'aplus' : 'task'
-)
 const gridRef = ref<VxeGridInstance>()
 const tableCardRef = ref<{ $el: HTMLElement } | null>(null)
 const tableToolbarRef = ref<HTMLElement>()
@@ -101,13 +96,6 @@ const searchPlaceholder = computed(() => {
 const availableWorkGroups = computed(() =>
   filters.department ? groupsForDepartment(filters.department) : WORK_GROUP_OPTIONS
 )
-const availableStatusOptions = computed(() =>
-  isAplusMode.value
-    ? TASK_STATUS_LIST.filter((item) =>
-        ['waiting', 'succeeded', 'failed', 'pending_dev'].includes(item.value)
-      )
-    : TASK_STATUS_LIST
-)
 
 watch(
   () => filters.department,
@@ -139,25 +127,21 @@ const batchSearchVisible = ref(false)
 const batchSearchText = ref('')
 const taskColumnVisibility = reactive<Record<string, boolean>>({})
 const productColumnVisibility = reactive<Record<string, boolean>>({})
-const aplusColumnVisibility = reactive<Record<string, boolean>>({})
-const columnOrders = reactive<Record<'task' | 'product' | 'aplus', string[]>>({
+const columnOrders = reactive<Record<'task' | 'product', string[]>>({
   task: [],
-  product: [],
-  aplus: []
+  product: []
 })
 const exportSelection = reactive<Record<string, boolean>>({})
 const templateName = ref('')
-const columnTemplates = reactive<Record<'task' | 'product' | 'aplus', ColumnTemplate[]>>({
+const columnTemplates = reactive<Record<'task' | 'product', ColumnTemplate[]>>({
   task: [],
-  product: [],
-  aplus: []
+  product: []
 })
 const freezeSettings = reactive<
-  Record<'task' | 'product' | 'aplus', { leftFrozen: number; rightFrozen: number }>
+  Record<'task' | 'product', { leftFrozen: number; rightFrozen: number }>
 >({
   task: { leftFrozen: 2, rightFrozen: 1 },
-  product: { leftFrozen: 2, rightFrozen: 1 },
-  aplus: { leftFrozen: 2, rightFrozen: 1 }
+  product: { leftFrozen: 2, rightFrozen: 1 }
 })
 const draftColumnVisibility = reactive<Record<string, boolean>>({})
 const draftColumnOrder = ref<string[]>([])
@@ -202,19 +186,16 @@ async function loadData() {
       creator: filters.creator.trim() || undefined,
       department: filters.department || undefined,
       workGroup: filters.workGroup || undefined,
-      statusMode: isAplusMode.value ? 'aplus' : 'image',
-      dateField: isProductMode.value || isAplusMode.value ? 'created_at' : filters.dateField,
-      assetType: isAplusMode.value
-        ? 'aplus'
-        : isProductMode.value
-          ? filters.assetType || undefined
-          : 'image',
+      dateField: isProductMode.value ? 'created_at' : filters.dateField,
+      assetType: isProductMode.value
+        ? filters.assetType || undefined
+        : 'image',
       from: filters.dateRange[0] ? new Date(filters.dateRange[0]).toISOString() : undefined,
       to: filters.dateRange[1] ? new Date(filters.dateRange[1]).toISOString() : undefined
     })
     tableData.value = result.rows
     total.value = result.total
-    if (!isProductMode.value && !isAplusMode.value) void loadThumbnails(result.rows)
+    if (!isProductMode.value) void loadThumbnails(result.rows)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载任务失败')
   } finally {
@@ -336,13 +317,8 @@ function taskQuery(pageNumber: number, pageSize: number) {
     creator: filters.creator.trim() || undefined,
     department: filters.department || undefined,
     workGroup: filters.workGroup || undefined,
-    statusMode: (isAplusMode.value ? 'aplus' : 'image') as 'aplus' | 'image',
-    dateField: isProductMode.value || isAplusMode.value ? 'created_at' : filters.dateField,
-    assetType: isAplusMode.value
-      ? 'aplus'
-      : isProductMode.value
-        ? filters.assetType || undefined
-        : 'image',
+    dateField: isProductMode.value ? 'created_at' : filters.dateField,
+    assetType: isProductMode.value ? filters.assetType || undefined : 'image',
     from: filters.dateRange[0] ? new Date(filters.dateRange[0]).toISOString() : undefined,
     to: filters.dateRange[1] ? new Date(filters.dateRange[1]).toISOString() : undefined
   }
@@ -423,14 +399,10 @@ function handleReset() {
 }
 
 function displayedStatus(row: TaskRow): string {
-  if (isAplusMode.value) return aplusProjectStatus(row)
   return isProductMode.value ? productOverallStatus(row) : row.display_status || row.status
 }
 
 function progressText(row: TaskRow): string {
-  if (isAplusMode.value) {
-    return `${Math.min(Number(row.aplus_count ?? 0), 6)}/6`
-  }
   if (isProductMode.value) {
     const progress = productProgress(row)
     return `${progress.done}/${progress.total}`
@@ -441,9 +413,6 @@ function progressText(row: TaskRow): string {
 }
 
 function progressDone(row: TaskRow): boolean {
-  if (isAplusMode.value) {
-    return Number(row.aplus_count ?? 0) >= 6
-  }
   if (isProductMode.value) {
     const progress = productProgress(row)
     return progress.total > 0 && progress.done === progress.total
@@ -523,48 +492,20 @@ const productColumnOptions: ListColumnOption[] = [
   { field: 'action', title: '操作', locked: true, exportable: false, exportValue: () => '' }
 ]
 
-const aplusColumnOptions: ListColumnOption[] = [
-  { field: 'image_summary', title: '图片', locked: true, exportValue: (row) => productImageUrls(row)[0] ?? '' },
-  { field: 'msku', title: 'MSKU', locked: true, exportValue: (row) => row.msku ?? '' },
-  { field: 'submitter_name', title: '递交人', exportValue: (row) => row.submitter_name ?? row.creator_name ?? '' },
-  { field: 'submitter_department', title: '部门', exportValue: (row) => row.submitter_department ?? '' },
-  { field: 'submitter_work_group', title: '小组', exportValue: (row) => row.submitter_work_group ?? '' },
-  { field: 'status', title: 'A+状态', exportValue: (row) => getStatusLabel(aplusProjectStatus(row)) },
-  { field: 'progress_summary', title: '进度', exportValue: (row) => `${Math.min(Number(row.aplus_count ?? 0), 6)}/6` },
-  { field: 'asin', title: '竞品ASIN', exportValue: (row) => row.asin },
-  { field: 'marketplace', title: '竞品站点', exportValue: (row) => row.marketplace },
-  { field: 'model', title: 'Ai模型', exportValue: (row) => (row.aplus_model ? formatDoubaoModelLabel(row.aplus_model) : '跟随系统默认') },
-  { field: 'actual_cost_summary', title: '实际成本', exportValue: (row) => Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts)).toFixed(2) },
-  { field: 'created_at', title: '首次创建时间', exportValue: (row) => formatDateTime(row.created_at) },
-  { field: 'first_completed_at', title: '首次结束时间', exportValue: (row) => formatDateTime(row.first_completed_at) },
-  { field: 'first_gen_duration', title: '首次生成耗时', exportValue: (row) => firstGenerationText(row) },
-  { field: 'first_queue_duration', title: '首次排队耗时', exportValue: (row) => firstQueueText(row) },
-  { field: 'avg_duration', title: '平均生成时间', exportValue: (row) => avgText(row) },
-  { field: 'action', title: '操作', locked: true, exportable: false, exportValue: () => '' }
-]
-
 const currentColumnOptions = computed(() =>
-  isProductMode.value
-    ? productColumnOptions
-    : isAplusMode.value
-      ? aplusColumnOptions
-      : taskColumnOptions
+  isProductMode.value ? productColumnOptions : taskColumnOptions
 )
 const currentColumnVisibility = computed(() =>
-  isProductMode.value
-    ? productColumnVisibility
-    : isAplusMode.value
-      ? aplusColumnVisibility
-      : taskColumnVisibility
+  isProductMode.value ? productColumnVisibility : taskColumnVisibility
 )
 const currentTemplates = computed(() =>
-  columnTemplates[columnMode.value]
+  isProductMode.value ? columnTemplates.product : columnTemplates.task
 )
 const currentFreezeSettings = computed(() =>
-  freezeSettings[columnMode.value]
+  isProductMode.value ? freezeSettings.product : freezeSettings.task
 )
 const currentColumnOrder = computed(() =>
-  columnOrders[columnMode.value]
+  isProductMode.value ? columnOrders.product : columnOrders.task
 )
 const currentColumnMap = computed(
   () => new Map(currentColumnOptions.value.map((column) => [column.field, column]))
@@ -618,8 +559,7 @@ function normalizeColumnOrder(
 function loadColumnPreferences() {
   for (const [mode, options, target] of [
     ['task', taskColumnOptions, taskColumnVisibility],
-    ['product', productColumnOptions, productColumnVisibility],
-    ['aplus', aplusColumnOptions, aplusColumnVisibility]
+    ['product', productColumnOptions, productColumnVisibility]
   ] as const) {
     let stored: Record<string, boolean> = {}
     try {
@@ -654,7 +594,7 @@ function loadColumnPreferences() {
 }
 
 function saveColumnPreferences() {
-  const mode = columnMode.value
+  const mode = isProductMode.value ? 'product' : 'task'
   localStorage.setItem(
     `column-config:${mode}`,
     JSON.stringify(currentColumnVisibility.value)
@@ -681,7 +621,7 @@ function applyColumnVisibility() {
 }
 
 function applyColumnFreeze() {
-  const mode = columnMode.value
+  const mode = isProductMode.value ? 'product' : 'task'
   const fields = currentColumnOptions.value
     .filter((option) => currentColumnVisibility.value[option.field] !== false)
     .map((option) => option.field)
@@ -726,7 +666,7 @@ function resetColumnDraft() {
 }
 
 function saveAndApplyColumnConfiguration() {
-  const mode = columnMode.value
+  const mode = isProductMode.value ? 'product' : 'task'
   Object.assign(currentColumnVisibility.value, draftColumnVisibility)
   columnOrders[mode] = [...draftColumnOrder.value]
   freezeSettings[mode].leftFrozen = draftLeftFrozen.value
@@ -797,7 +737,7 @@ function saveColumnTemplate() {
     ElMessage.warning('请输入模板名称')
     return
   }
-  const mode = columnMode.value
+  const mode = isProductMode.value ? 'product' : 'task'
   const visibility = columnConfigVisible.value
     ? { ...draftColumnVisibility }
     : { ...currentColumnVisibility.value }
@@ -840,7 +780,7 @@ function applyColumnTemplate(template: ColumnTemplate) {
 }
 
 function deleteColumnTemplate(template: ColumnTemplate) {
-  const mode = columnMode.value
+  const mode = isProductMode.value ? 'product' : 'task'
   columnTemplates[mode] = columnTemplates[mode].filter((item) => item.name !== template.name)
   localStorage.setItem(`column-templates:${mode}`, JSON.stringify(columnTemplates[mode]))
 }
@@ -883,16 +823,12 @@ async function exportCsv() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    const exportLabel =
-      columnMode.value === 'product' ? '产品管理' : columnMode.value === 'aplus' ? 'A+生成' : '任务'
-    const exportUnit =
-      columnMode.value === 'product' ? '产品' : columnMode.value === 'aplus' ? 'A+ 任务' : '任务'
-    link.download = `${exportLabel}导出-${dayjs().format('YYYYMMDD-HHmm')}.csv`
+    link.download = `${isProductMode.value ? '产品管理' : '任务'}导出-${dayjs().format('YYYYMMDD-HHmm')}.csv`
     link.click()
     URL.revokeObjectURL(url)
     exportDialogVisible.value = false
     ElMessage.success(
-      `已导出 ${rows.length} 条${selectedRows.value.length ? '勾选' : '筛选'}${exportUnit}`
+      `已导出 ${rows.length} 条${selectedRows.value.length ? '勾选' : '筛选'}${isProductMode.value ? '产品' : '任务'}`
     )
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '导出失败')
@@ -926,13 +862,7 @@ async function handleDelete(row: TaskRow) {
 }
 
 function openResults(row: TaskRow) {
-  router.push(
-    isAplusMode.value
-      ? `/tasks/${row.id}/aplus`
-      : isProductMode.value
-        ? `/products/${row.id}`
-        : `/tasks/${row.id}`
-  )
+  router.push(isProductMode.value ? `/products/${row.id}` : `/tasks/${row.id}`)
 }
 
 function handlePageChange({ currentPage, pageSize }: { currentPage: number; pageSize: number }) {
@@ -1059,28 +989,6 @@ const productColumns: VxeGridProps['columns'] = [
   { field: 'action', title: '操作', width: TABLE_WIDTHS.action, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
 ]
 
-const aplusColumns: VxeGridProps['columns'] = [
-  { type: 'checkbox', width: TABLE_WIDTHS.checkbox, fixed: 'left', align: 'center', headerAlign: 'center' },
-  { type: 'seq', width: TABLE_WIDTHS.seq, fixed: 'left', title: '#', align: 'center', headerAlign: 'center' },
-  { field: 'image_summary', title: '图片', width: TABLE_WIDTHS.image, fixed: 'left', align: 'center', headerAlign: 'center', padding: false, slots: { default: 'image' } },
-  { field: 'msku', title: 'MSKU', width: 116, fixed: 'left', showOverflow: true, formatter: ({ row }) => row.msku || '—' },
-  { field: 'submitter_name', title: '递交人', width: TABLE_WIDTHS.submitter, formatter: ({ row }) => row.submitter_name ?? row.creator_name ?? '—' },
-  { field: 'submitter_department', title: '部门', width: TABLE_WIDTHS.department, formatter: ({ row }) => row.submitter_department || '—' },
-  { field: 'submitter_work_group', title: '小组', width: TABLE_WIDTHS.workGroup, formatter: ({ row }) => row.submitter_work_group || '—' },
-  { field: 'status', title: 'A+状态', width: TABLE_WIDTHS.status, slots: { default: 'status' } },
-  { field: 'progress_summary', title: '进度', width: TABLE_WIDTHS.progress, slots: { default: 'progress' } },
-  { field: 'asin', title: '竞品ASIN', width: TABLE_WIDTHS.asin },
-  { field: 'marketplace', title: '竞品站点', width: TABLE_WIDTHS.site },
-  { field: 'model', title: 'Ai模型', width: TABLE_WIDTHS.model, formatter: ({ row }) => row.aplus_model ? formatDoubaoModelLabel(row.aplus_model) : '跟随系统默认' },
-  { field: 'actual_cost_summary', title: '实际成本', width: TABLE_WIDTHS.cost, visible: isAdmin.value, slots: { default: 'cost' } },
-  { field: 'created_at', title: '首次创建时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-  { field: 'first_completed_at', title: '首次结束时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
-  { field: 'first_gen_duration', title: '首次生成耗时', width: TABLE_WIDTHS.duration, slots: { default: 'gen' } },
-  { field: 'first_queue_duration', title: '首次排队耗时', width: TABLE_WIDTHS.duration, slots: { default: 'queue' } },
-  { field: 'avg_duration', title: '平均生成时间', width: TABLE_WIDTHS.duration, slots: { default: 'avg' } },
-  { field: 'action', title: '操作', width: TABLE_WIDTHS.action, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
-]
-
 function orderGridColumns(
   baseColumns: VxeGridProps['columns'],
   order: string[]
@@ -1102,11 +1010,7 @@ function orderGridColumns(
 
 const currentGridColumns = computed<VxeGridProps['columns']>(() =>
   orderGridColumns(
-    isProductMode.value
-      ? productColumns
-      : isAplusMode.value
-        ? aplusColumns
-        : gridOptions.columns,
+    isProductMode.value ? productColumns : gridOptions.columns,
     currentColumnOrder.value
   )
 )
@@ -1124,10 +1028,8 @@ watch(gridHeight, (height) => {
   gridRef.value?.recalculate()
 })
 
-watch(columnMode, async () => {
+watch(isProductMode, async () => {
   clearSelection()
-  page.current = 1
-  await loadData()
   await applyColumnConfiguration()
 })
 </script>
@@ -1220,7 +1122,7 @@ watch(columnMode, async () => {
                 class="status-filter"
               >
                 <el-option
-                  v-for="o in availableStatusOptions"
+                  v-for="o in TASK_STATUS_LIST"
                   :key="o.value"
                   :value="o.value"
                   :label="o.label"
@@ -1301,7 +1203,7 @@ watch(columnMode, async () => {
             </el-select>
 
             <div class="date-filter-group">
-              <div v-if="isProductMode || isAplusMode" class="date-field-fixed">首次创建时间</div>
+              <div v-if="isProductMode" class="date-field-fixed">首次创建时间</div>
               <el-select
                 v-else
                 v-model="filters.dateField"
@@ -1506,7 +1408,7 @@ watch(columnMode, async () => {
         </template>
         <template #action="{ row }">
           <el-button
-            v-if="isProductMode || isAplusMode"
+            v-if="isProductMode"
             link
             type="primary"
             size="small"
@@ -1514,19 +1416,11 @@ watch(columnMode, async () => {
           >
             查看
           </el-button>
-          <el-button
-            v-if="isProductMode"
-            link
-            type="danger"
-            size="small"
-            @click="handleDelete(row)"
-          >
-            删除
-          </el-button>
+          <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
         </template>
         <template #empty>
           <el-empty
-            :description="isProductMode ? '暂无产品记录' : isAplusMode ? '暂无 A+ 生成任务' : '暂无图片生成任务'"
+            :description="isProductMode ? '暂无产品记录' : '暂无图片生成任务'"
             :image-size="72"
           />
         </template>

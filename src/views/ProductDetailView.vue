@@ -9,7 +9,6 @@ import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatMoney } from '@/constants/pricing'
 import { formatDate } from '@/utils/datetime'
-import { stitchImagesVertically } from '@/utils/imageStitch'
 import {
   productOverallStatus,
   productProgress,
@@ -23,9 +22,6 @@ const router = useRouter()
 const detail = ref<ProductDetail | null>(null)
 const loading = ref(false)
 const imageUrls = ref<Record<string, string>>({})
-const aplusUrls = ref<Record<string, string>>({})
-const aplusMasterThumb = ref('')
-const aplusMaster = ref('')
 const templates = ref<SopTemplateRow[]>([])
 const productPanelOpen = ref(false)
 
@@ -34,18 +30,7 @@ const requestedAssetTypes = computed<AssetType[]>(() => {
   const types = detail.value?.requested_asset_types
   return types?.length ? types : ['image']
 })
-const imageResults = computed(() =>
-  (detail.value?.results ?? []).filter((item) => item.asset_type !== 'aplus')
-)
-const aplusItems = computed(() =>
-  (detail.value?.results ?? [])
-    .filter((item) => item.asset_type === 'aplus' && item.status === 'succeeded')
-    .sort((a, b) => (a.asset_index ?? 0) - (b.asset_index ?? 0))
-    .map((item) => ({ id: item.id, url: aplusUrls.value[item.id] ?? '' }))
-)
-const aplusPreviewList = computed(() =>
-  aplusItems.value.map((item) => item.url).filter(Boolean)
-)
+const imageResults = computed(() => detail.value?.results ?? [])
 const failedImageCount = computed(
   () => (detail.value?.results ?? []).filter((item) => item.status === 'failed').length
 )
@@ -100,9 +85,9 @@ const assetCards = computed(() => [
   {
     type: 'aplus' as const,
     title: 'A+区域',
-    count: detail.value?.aplus_count ?? 0,
+    count: 0,
     requested: requestedAssetTypes.value.includes('aplus'),
-    emptyText: '暂无 A+ 生成结果',
+    emptyText: 'A+生成功能待开发',
     notRequestedText: '未包含 A+ 项目'
   },
   {
@@ -130,48 +115,10 @@ async function loadDetail() {
     detail.value = result
     templates.value = activeTemplates
     const paths = (result.results ?? [])
-      .filter(
-        (item) => item.asset_type !== 'aplus' && item.status === 'succeeded' && item.image_path
-      )
+      .filter((item) => item.status === 'succeeded' && item.image_path)
       .map((item) => item.image_path as string)
     const urls = await resolveTaskResultUrls(paths)
     imageUrls.value = Object.fromEntries(paths.map((path, index) => [path, urls[index] ?? path]))
-
-    const aplusResults = (result.results ?? [])
-      .filter((item) => item.asset_type === 'aplus' && item.status === 'succeeded')
-      .sort((a, b) => (a.asset_index ?? 0) - (b.asset_index ?? 0))
-    const aplusPaths = aplusResults.map(
-      (item) => item.thumbnail_path || item.image_path || ''
-    )
-    const aplusResolved = await resolveTaskResultUrls(aplusPaths)
-    aplusUrls.value = Object.fromEntries(
-      aplusResults.map((item, index) => [
-        item.id,
-        aplusResolved[index] ?? aplusPaths[index] ?? ''
-      ])
-    )
-
-    const masterPaths = [
-      result.aplus_master_thumbnail_path || '',
-      result.aplus_master_path || ''
-    ]
-    const masterResolved = await resolveTaskResultUrls(masterPaths)
-    aplusMasterThumb.value = masterResolved[0] ?? ''
-    aplusMaster.value = masterResolved[1] ?? ''
-
-    if ((!aplusMasterThumb.value || !aplusMaster.value) && aplusResults.length) {
-      try {
-        const fullSlicePaths = aplusResults.map((item) => item.image_path || '')
-        const fullSliceUrls = await resolveTaskResultUrls(fullSlicePaths)
-        const stitched = await stitchImagesVertically(
-          fullSliceUrls.filter(Boolean)
-        )
-        if (!aplusMasterThumb.value) aplusMasterThumb.value = stitched
-        if (!aplusMaster.value) aplusMaster.value = stitched
-      } catch (error) {
-        console.error('[A+] 历史切片拼接完整长图失败:', error)
-      }
-    }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '产品详情加载失败')
   } finally {
@@ -277,7 +224,7 @@ onMounted(loadDetail)
                   <span v-else>—</span>
                 </strong>
               </div>
-              <div class="base-cell"><span>A+数量</span><strong>{{ detail.aplus_count ?? 0 }}</strong></div>
+              <div class="base-cell"><span>A+数量</span><strong>0</strong></div>
             </div>
           </section>
 
@@ -395,36 +342,6 @@ onMounted(loadDetail)
           </div>
           <div v-if="failedImageCount" class="failed-summary">
             另有 {{ failedImageCount }} 个失败结果，可进入图片生成页重做。
-          </div>
-        </template>
-        <template v-else-if="section.type === 'aplus' && aplusItems.length">
-          <div class="aplus-master-preview">
-            <span class="aplus-overview-label">未分割完整长图</span>
-            <el-image
-              v-if="aplusMasterThumb"
-              :src="aplusMasterThumb"
-              :preview-src-list="aplusMaster ? [aplusMaster] : []"
-              :z-index="4000"
-              preview-teleported
-              fit="contain"
-              class="aplus-overview-thumb aplus-master-thumb"
-            />
-          </div>
-          <div class="aplus-overview-grid">
-            <div v-for="(item, index) in aplusItems" :key="item.id" class="aplus-overview-item">
-              <span class="aplus-overview-label">第 {{ index + 1 }} 段 · 1464×600</span>
-              <el-image
-                v-if="item.url"
-                :src="item.url"
-                :preview-src-list="aplusPreviewList"
-                :initial-index="index"
-                :z-index="4000"
-                preview-teleported
-                fit="contain"
-                class="aplus-overview-thumb"
-              />
-              <div v-else class="aplus-overview-thumb aplus-overview-empty">无图</div>
-            </div>
           </div>
         </template>
         <el-empty
@@ -685,50 +602,6 @@ onMounted(loadDetail)
   margin-top: 10px;
   color: #e6a23c;
   font-size: 12px;
-}
-
-.aplus-overview-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.aplus-master-preview {
-  margin-bottom: 14px;
-}
-
-.aplus-master-thumb {
-  height: auto;
-  min-height: 160px;
-}
-
-.aplus-overview-item {
-  width: 100%;
-  max-width: 760px;
-}
-
-.aplus-overview-label {
-  display: block;
-  margin-bottom: 4px;
-  color: #909399;
-  font-size: 11px;
-}
-
-.aplus-overview-thumb {
-  display: flex;
-  width: 100%;
-  height: 128px;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
-  background: #f5f7fa;
-}
-
-.aplus-overview-empty {
-  color: #b1b3b8;
-  font-size: 13px;
 }
 
 .asset-section :deep(.el-empty) {

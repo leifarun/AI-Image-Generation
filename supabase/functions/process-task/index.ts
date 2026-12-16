@@ -7,14 +7,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { Image } from 'npm:imagescript@4.0.0'
 import {
-  APLUS_DEFAULT_MODEL_ID,
-  DEFAULT_APLUS_COMPLIANCE_REDLINES,
-  DEFAULT_APLUS_IMAGE_SIZE,
-  DEFAULT_APLUS_TEMPLATE,
   FOURS_API_GEMINI_IMAGE_MODEL_IDS,
   FOURS_API_OPENAI_IMAGE_MODEL_IDS,
-  getImageModelPrice,
-  type AplusImageSize
+  getImageModelPrice
 } from './model-pricing.ts'
 
 // 环境变量（在 Supabase 控制台 Edge Function Secrets 里配置）
@@ -51,13 +46,6 @@ const REFERENCE_IMAGE_MAX_EDGE = 800
 const REFERENCE_IMAGE_JPEG_QUALITY = 88
 const REFERENCE_IMAGE_MAX_TOTAL_BYTES = 8 * 1024 * 1024
 
-// A+ 全宽长图：一张 1464x3600 母图，按 1464x600 切成 6 段（Premium A+ 全宽模块）。
-const APLUS_SEGMENTS = 6
-const APLUS_SEGMENT_WIDTH = 1464
-const APLUS_SEGMENT_HEIGHT = 600
-const APLUS_MASTER_WIDTH = APLUS_SEGMENT_WIDTH
-const APLUS_MASTER_HEIGHT = APLUS_SEGMENT_HEIGHT * APLUS_SEGMENTS
-
 // 诊断：确认关键环境变量是否注入（不打印明文，只看是否存在）
 console.log('[诊断] SUPABASE_URL 存在:', !!Deno.env.get('SUPABASE_URL'))
 console.log('[诊断] SERVICE_ROLE_KEY 存在:', !!Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
@@ -88,10 +76,6 @@ interface TaskRow {
   subtemplate_reference_images: Record<string, string> | null
   redo_subtemplate_id: string | null
   redo_subtemplate_ids: string[] | null
-  aplus_model: string | null
-  aplus_status: string | null
-  aplus_note: string | null
-  aplus_reference_image: string | null
 }
 
 interface RuntimeSettings {
@@ -106,10 +90,6 @@ interface RuntimeSettings {
   referenceMaxTotalBytes: number
   maxCompetitorImages: number
   referenceImageLimit: number
-  aplusModel: string
-  aplusImageSize: AplusImageSize
-  aplusTemplate: string
-  aplusComplianceRedlines: string
 }
 
 // ---------- 主入口 ----------
@@ -162,7 +142,6 @@ async function processQueue(): Promise<number> {
   await healStuckTasks()
 
   // 每轮只处理 1 个任务：多图任务逐张生成，避免单次调用超时
-  let claimedImage = false
   for (let i = 0; i < 1; i++) {
     // 1. 原子领取一个排队中的任务（置为 generating）
     const { data: taskId, error: claimError } = await supabase.rpc('claim_next_task')
@@ -172,7 +151,6 @@ async function processQueue(): Promise<number> {
     }
     if (!taskId) break // 没有可领取的任务（队列空或并发已满）
 
-    claimedImage = true
     try {
       await handleTask(taskId)
     } catch (e) {
@@ -181,12 +159,6 @@ async function processQueue(): Promise<number> {
       await requeueOrFailTask(taskId, `处理中断：${String(e).slice(0, 200)}`)
     }
     processed++
-  }
-
-  // A+ 使用独立队列，但一次函数调用只处理一个生成任务：
-  // 图片队列为空时再处理 A+，避免单次调用内出现两次长生成、超过平台 150 秒硬上限。
-  if (!claimedImage) {
-    await processAplusQueue()
   }
 
   return processed
@@ -226,56 +198,6 @@ async function healStuckTasks(): Promise<void> {
   }
   for (const task of stuck ?? []) {
     await requeueOrFailTask(task.id, '生成超时，已自动重新排队')
-  }
-
-  // A+ 使用独立状态，同样处理长时间停在 generating 的僵尸任务。
-  const { data: aplusStuck, error: aplusError } = await supabase
-    .from('tasks')
-    .select('id, aplus_status')
-    .eq('aplus_status', 'generating')
-    .lt('updated_at', cutoff)
-  if (aplusError) {
-    console.error('[自愈] 读取卡死 A+ 任务失败:', aplusError)
-    return
-  }
-
-  // 已被自动重新排队、但实际已有 6 段成功切片的 A+ 任务。
-  const { data: aplusRequeued } = await supabase
-    .from('tasks')
-    .select('id, aplus_status')
-    .eq('aplus_status', 'queued')
-    .eq('aplus_error_message', '生成超时，已自动重新排队')
-
-  const candidates = [...(aplusStuck ?? []), ...(aplusRequeued ?? [])]
-  const handled = new Set<string>()
-  for (const task of candidates) {
-    if (handled.has(task.id)) continue
-    handled.add(task.id)
-
-    const { data: succeededRows } = await supabase
-      .from('task_results')
-      .select('asset_index')
-      .eq('task_id', task.id)
-      .eq('asset_type', 'aplus')
-      .eq('status', 'succeeded')
-    const completedIndexes = new Set(
-      (succeededRows ?? [])
-        .map((row) => row.asset_index)
-        .filter((index): index is number => typeof index === 'number')
-    )
-
-    if (completedIndexes.size >= APLUS_SEGMENTS) {
-      // 已有完整结果：直接判定成功，不再重做。
-      await supabase.from('tasks').update({
-        aplus_status: 'succeeded',
-        aplus_error_message: null
-      }).eq('id', task.id)
-    } else if (task.aplus_status === 'generating') {
-      await supabase.from('tasks').update({
-        aplus_status: 'queued',
-        aplus_error_message: '生成超时，已自动重新排队'
-      }).eq('id', task.id)
-    }
   }
 }
 
@@ -840,339 +762,6 @@ async function finishTask(
   }).eq('id', taskId)
 }
 
-// ---------- A+ 全宽长图处理 ----------
-async function processAplusQueue(): Promise<number> {
-  const { data: taskId, error: claimError } = await supabase.rpc('claim_next_aplus_task')
-  if (claimError) {
-    console.error('claim_next_aplus_task error:', claimError)
-    return 0
-  }
-  if (!taskId) return 0
-
-  try {
-    await handleAplusTask(taskId)
-  } catch (e) {
-    console.error('handleAplusTask 异常，标记 A+ 失败', taskId, e)
-    await supabase.from('tasks').update({
-      aplus_status: 'failed',
-      aplus_error_message: String(e).slice(0, 300)
-    }).eq('id', taskId)
-  }
-  return 1
-}
-
-async function handleAplusTask(taskId: string): Promise<void> {
-  console.log(`[A+ ${taskId}] 开始处理`)
-
-  const { data: task, error: taskError } = await supabase
-    .from('tasks')
-    .select('*')
-    .eq('id', taskId)
-    .single()
-  if (taskError || !task) {
-    throw new Error(`读取任务失败：${taskError?.message ?? '未知'}`)
-  }
-
-  const t = task as unknown as TaskRow
-  const runtimeSettings = await resolveRuntimeSettings()
-  const model = isGeminiImageModel(t.aplus_model?.trim() ?? '')
-    ? t.aplus_model!.trim()
-    : isGeminiImageModel(runtimeSettings.aplusModel)
-      ? runtimeSettings.aplusModel
-      : APLUS_DEFAULT_MODEL_ID
-
-  if (!t.aplus_model || t.aplus_model.trim() !== model) {
-    await supabase.from('tasks').update({ aplus_model: model }).eq('id', taskId)
-  }
-  console.log(`[A+ ${taskId}] 使用模型: ${model}`)
-
-  // 重新生成前清理旧的 A+ 结果与对应成本流水，避免重复切片与成本叠加。
-  const { data: oldAplusResults } = await supabase
-    .from('task_results')
-    .select('id')
-    .eq('task_id', taskId)
-    .eq('asset_type', 'aplus')
-  const oldAplusIds = (oldAplusResults ?? []).map((row) => row.id)
-  if (oldAplusIds.length) {
-    const { error: costDeleteError } = await supabase
-      .from('task_cost_events')
-      .delete()
-      .in('result_id', oldAplusIds)
-    if (costDeleteError) {
-      console.error(`[A+ ${taskId}] 清理旧 A+ 成本流水失败:`, costDeleteError)
-    }
-    const { error: resultDeleteError } = await supabase
-      .from('task_results')
-      .delete()
-      .eq('task_id', taskId)
-      .eq('asset_type', 'aplus')
-    if (resultDeleteError) {
-      throw new Error(`清理旧 A+ 结果失败：${resultDeleteError.message}`)
-    }
-  }
-
-  // 确保有竞品资料：全部为空时抓取，有任意资料则不抓、不覆盖。
-  let productTitle = t.product_title
-  let productBrand = t.brand_name
-  let productBullets = t.product_bullets
-  let productImages = t.product_images
-  const hasProductData = Boolean(
-    (productTitle ?? '').trim() ||
-    (productBrand ?? '').trim() ||
-    (Array.isArray(productBullets) && productBullets.length > 0) ||
-    (Array.isArray(productImages) && productImages.length > 0)
-  )
-  if (!hasProductData) {
-    console.log(`[A+ ${taskId}] 开始抓取亚马逊 ${t.marketplace}/${t.asin}`)
-    const fetched = await fetchAmazonListing(
-      t.asin,
-      t.marketplace,
-      runtimeSettings.maxCompetitorImages
-    )
-    productTitle = fetched.title
-    productBrand = fetched.brand
-    productBullets = fetched.bullets
-    productImages = fetched.images
-    await supabase.from('tasks').update({
-      product_title: productTitle,
-      brand_name: productBrand,
-      product_bullets: productBullets,
-      product_images: productImages,
-      fetch_mode: 'auto'
-    }).eq('id', taskId)
-  }
-
-  const correctionImage = (t.aplus_reference_image ?? '').trim()
-  const productReferenceLimit = correctionImage
-    ? Math.max(0, runtimeSettings.referenceImageLimit - 1)
-    : runtimeSettings.referenceImageLimit
-  const productReferenceUrls = (productImages ?? [])
-    .filter(Boolean)
-    .slice(0, productReferenceLimit)
-  const referenceUrls = correctionImage
-    ? [correctionImage, ...productReferenceUrls]
-    : productReferenceUrls
-  const referenceImages = await prepareReferenceImages(
-    referenceUrls,
-    taskId,
-    runtimeSettings.referenceMaxEdge,
-    runtimeSettings.referenceJpegQuality,
-    runtimeSettings.referenceMaxTotalBytes,
-    runtimeSettings.referenceImageLimit
-  )
-
-  const prompt = buildAplusPrompt(runtimeSettings.aplusTemplate, {
-    title: productTitle ?? '',
-    brand: productBrand ?? '',
-    bullets: productBullets ?? [],
-    sellingPoints: t.selling_points ?? '',
-    note: t.aplus_note?.trim() ?? '',
-    correctionImage,
-    imageUrls: (productImages ?? []).filter(Boolean),
-    complianceRedlines: runtimeSettings.aplusComplianceRedlines,
-    segments: APLUS_SEGMENTS
-  })
-
-  const generatedImage = await callFoursApiGeminiImage(
-    prompt,
-    referenceImages,
-    model,
-    runtimeSettings.timeoutMs,
-    APLUS_MASTER_WIDTH,
-    APLUS_MASTER_HEIGHT,
-    runtimeSettings.aplusImageSize
-  )
-  console.log(`[A+ ${taskId}] Gemini 返回成功，开始切片`)
-
-  const source = await downloadGeneratedImageBytes(generatedImage, 60_000)
-  await persistAplusLongImage(source, taskId, model, referenceImages.length)
-
-  await supabase.from('tasks').update({
-    aplus_status: 'succeeded',
-    aplus_error_message: null
-  }).eq('id', taskId)
-  console.log(`[A+ ${taskId}] 处理完成`)
-}
-
-function buildAplusPrompt(template: string, ctx: {
-  title: string
-  brand: string
-  bullets: string[]
-  sellingPoints: string
-  note: string
-  correctionImage: string
-  imageUrls: string[]
-  complianceRedlines: string
-  segments: number
-}): string {
-  const bullets = (ctx.bullets ?? [])
-    .map((item, index) => `${index + 1}. ${item}`)
-    .join('\n')
-  const selling = (ctx.sellingPoints ?? '').trim()
-  const note = (ctx.note ?? '').trim()
-  const imageText = (ctx.imageUrls ?? []).join('\n')
-  const complianceText = (ctx.complianceRedlines ?? '').trim()
-  const correctionText = (ctx.correctionImage ?? '').trim()
-  const data: Record<string, string> = {
-    '图片数量': String(ctx.segments),
-    '竞品图片': imageText,
-    '竞品品牌名': ctx.brand || '（无）',
-    '竞品标题': ctx.title || '（无）',
-    '竞品五点描述': bullets || '（无）',
-    '竞品卖点补充': selling || '（无）',
-    '竞品资料': `【竞品品牌】\n${ctx.brand || '（无）'}\n【竞品标题】\n${ctx.title || '（无）'}\n【竞品五点描述】\n${bullets || '（无）'}\n【竞品卖点补充】\n${selling || '（无）'}`,
-    '自定义要求': note,
-    '纠正参考图': correctionText,
-    '违禁词合规红线': complianceText
-  }
-  const pattern = /\{\{(图片数量|竞品图片|竞品品牌名|竞品标题|竞品五点描述|竞品卖点补充|竞品资料|自定义要求|纠正参考图|违禁词合规红线)\}\}/g
-  return (template || DEFAULT_APLUS_TEMPLATE).replace(pattern, (_, key: string) => data[key] ?? '')
-}
-
-async function downloadGeneratedImageBytes(
-  generatedImage: GeneratedImage,
-  timeoutMs: number
-): Promise<Uint8Array> {
-  if (generatedImage.b64) {
-    return decodeBase64ToBytes(generatedImage.b64)
-  }
-  if (generatedImage.url) {
-    const deadline = Date.now() + timeoutMs
-    const remainingMs = () => Math.max(1_000, deadline - Date.now())
-    const resp = await fetchWithTimeout(generatedImage.url, {}, remainingMs())
-    if (!resp.ok) throw new Error(`下载 Gemini 图片失败：${resp.status}`)
-    return await readBodyWithTimeout(resp, remainingMs())
-  }
-  throw new Error('Gemini 图片模型未返回图片')
-}
-
-async function persistAplusLongImage(
-  source: Uint8Array,
-  taskId: string,
-  model: string,
-  referenceCount: number
-): Promise<void> {
-  const master = await Image.decode(source)
-  console.log(
-    `[A+ ${taskId}] Gemini 原始母图 ${master.width}x${master.height}`
-  )
-
-  // 按 Gemini 实际输出高度等分 6 段，再逐段精确拉伸到 1464x600，
-  // 不裁剪左右两侧，保证 6 段拼回去是一张连续长图。
-  const segmentHeight = Math.floor(master.height / APLUS_SEGMENTS)
-  if (segmentHeight < 1) {
-    throw new Error('A+ 母图高度不足以切成 6 段')
-  }
-
-  let firstResultId: string | null = null
-  for (let index = 0; index < APLUS_SEGMENTS; index++) {
-    const slice = master.extract(
-      0,
-      index * segmentHeight,
-      master.width,
-      segmentHeight
-    )
-    slice.resize({
-      width: APLUS_SEGMENT_WIDTH,
-      height: APLUS_SEGMENT_HEIGHT,
-      mode: 'bicubic'
-    })
-    const sliceBytes = await encodeJpegWithinSizeLimit(slice, MAX_RESULT_IMAGE_BYTES)
-    const saved = await saveImageBytesToStorage(
-      sliceBytes,
-      taskId,
-      'jpeg',
-      MAX_RESULT_IMAGE_BYTES,
-      { width: APLUS_SEGMENT_WIDTH, height: APLUS_SEGMENT_HEIGHT }
-    )
-    const { data: inserted, error: insertError } = await supabase
-      .from('task_results')
-      .insert({
-        task_id: taskId,
-        image_path: saved.imagePath,
-        thumbnail_path: saved.thumbnailPath,
-        model,
-        reference_count: referenceCount,
-        subtemplate_id: null,
-        asset_type: 'aplus',
-        asset_index: index,
-        status: 'succeeded'
-      })
-      .select('id')
-      .single()
-    if (insertError || !inserted) {
-      throw new Error(`保存 A+ 第 ${index + 1} 段失败：${insertError?.message ?? '未知'}`)
-    }
-    if (!firstResultId) firstResultId = inserted.id
-  }
-
-  // 6 段切片已完整保存，立即标记 A+ 成功，避免后续保存母图耗时被平台截断时误判卡死。
-  await supabase.from('tasks').update({
-    aplus_status: 'succeeded',
-    aplus_error_message: null
-  }).eq('id', taskId)
-
-  // 保存未分割的完整母图与预览缩略图，供产品详情和 A+ 任务页展示。
-  const masterBytes = await encodeJpegWithinSizeLimit(master, MAX_RESULT_IMAGE_BYTES)
-  const masterPath = `results/${taskId}/aplus-master.jpg`
-  const { error: masterUploadError } = await supabase.storage
-    .from('task-results')
-    .upload(masterPath, masterBytes, {
-      contentType: 'image/jpeg',
-      cacheControl: '31536000',
-      upsert: false
-    })
-  if (masterUploadError) {
-    console.error(`[A+ ${taskId}] 保存 A+ 母图失败:`, masterUploadError)
-  }
-
-  master.resize({ width: 360, fit: 'inside', mode: 'bicubic' })
-  const previewBytes = await master.encodeJPEG({
-    quality: 82,
-    subsampling: '4:2:0',
-    background: 0xffffffff,
-    gainMap: false
-  })
-  const previewPath = `results/${taskId}/aplus-master-preview.jpg`
-  const { error: previewUploadError } = await supabase.storage
-    .from('task-results')
-    .upload(previewPath, previewBytes, {
-      contentType: 'image/jpeg',
-      cacheControl: '31536000',
-      upsert: false
-    })
-  if (previewUploadError) {
-    console.error(`[A+ ${taskId}] 保存 A+ 母图预览失败:`, previewUploadError)
-  }
-
-  const { data: masterUrlData } = supabase.storage.from('task-results').getPublicUrl(masterPath)
-  const { data: previewUrlData } = supabase.storage.from('task-results').getPublicUrl(previewPath)
-  await supabase.from('tasks').update({
-    aplus_master_path: masterUploadError ? null : masterUrlData.publicUrl,
-    aplus_master_thumbnail_path: previewUploadError ? null : previewUrlData.publicUrl
-  }).eq('id', taskId)
-
-  const amount = calculateGenerationCost(
-    model,
-    referenceCount,
-    APLUS_MASTER_WIDTH,
-    APLUS_MASTER_HEIGHT
-  )
-  const { error: costError } = await supabase
-    .from('task_cost_events')
-    .insert({
-      task_id: taskId,
-      result_id: firstResultId,
-      subtemplate_id: null,
-      model,
-      reference_count: referenceCount,
-      amount
-    })
-  if (costError) {
-    console.error(`[A+ ${taskId}] 写入 A+ 成本流水失败:`, costError)
-  }
-}
-
 // 每次处理任务时读取最新设置，前台保存后无需重新部署函数。
 async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
   const keys = [
@@ -1185,11 +774,7 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     'reference_jpeg_quality',
     'reference_max_total_mb',
     'max_competitor_images',
-    'reference_image_limit',
-    'default_aplus_model',
-    'aplus_image_size',
-    'aplus_template',
-    'aplus_compliance_redlines'
+    'reference_image_limit'
   ]
   const { data, error } = await supabase
     .from('system_settings')
@@ -1243,25 +828,6 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
   const referenceImageLimit = Math.round(
     numberInRange(values.reference_image_limit, 1, 10, 10)
   )
-  const aplusModel =
-    typeof values.default_aplus_model === 'string' && values.default_aplus_model.trim()
-      ? values.default_aplus_model.trim()
-      : APLUS_DEFAULT_MODEL_ID
-  const aplusImageSize = (
-    values.aplus_image_size === '1K' || values.aplus_image_size === '2K'
-      ? values.aplus_image_size
-      : values.aplus_image_size === '4K'
-        ? '4K'
-        : DEFAULT_APLUS_IMAGE_SIZE
-  ) as AplusImageSize
-  const aplusTemplate =
-    typeof values.aplus_template === 'string' && values.aplus_template.trim()
-      ? values.aplus_template.trim()
-      : DEFAULT_APLUS_TEMPLATE
-  const aplusComplianceRedlines =
-    typeof values.aplus_compliance_redlines === 'string'
-      ? values.aplus_compliance_redlines
-      : DEFAULT_APLUS_COMPLIANCE_REDLINES
 
   return {
     model,
@@ -1274,11 +840,7 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     referenceJpegQuality,
     referenceMaxTotalBytes: referenceMaxTotalMb * 1024 * 1024,
     maxCompetitorImages,
-    referenceImageLimit,
-    aplusModel,
-    aplusImageSize,
-    aplusTemplate,
-    aplusComplianceRedlines
+    referenceImageLimit
   }
 }
 
@@ -1830,17 +1392,13 @@ async function callFoursApiGeminiImage(
   model: string,
   timeoutMs: number,
   outputWidth: number,
-  outputHeight: number,
-  imageSizeOverride?: AplusImageSize
+  outputHeight: number
 ): Promise<GeneratedImage> {
   if (!FOURS_API_KEY) {
     throw new Error('未配置 FOURS_API_KEY，无法调用 4SAPI Gemini 图片模型')
   }
 
   const imageConfig = resolveGeminiImageConfig(outputWidth, outputHeight)
-  if (imageSizeOverride) {
-    imageConfig.imageSize = imageSizeOverride
-  }
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }]
   for (const image of referenceImages ?? []) {
     content.push({

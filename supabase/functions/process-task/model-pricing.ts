@@ -108,45 +108,6 @@ export const FOURS_API_GEMINI_IMAGE_MODEL_IDS = [
   'gemini-nano-banana-2.1-c'
 ]
 
-/** A+ 全宽长图相关常量：前端与 Edge Function 共用。 */
-export const APLUS_DEFAULT_MODEL_ID = 'gemini-nano-banana-2.1-c'
-
-export const APLUS_IMAGE_SIZES = ['1K', '2K', '4K'] as const
-
-export type AplusImageSize = (typeof APLUS_IMAGE_SIZES)[number]
-
-export const DEFAULT_APLUS_IMAGE_SIZE: AplusImageSize = '2K'
-
-export const DEFAULT_APLUS_TEMPLATE = [
-  '请生成一张完整的亚马逊 A+ 宣传长图，目标尺寸为 1464×3600 像素（宽 1464，高 3600）。',
-  '',
-  '【竞品品牌】',
-  '{{竞品品牌名}}',
-  '',
-  '【竞品标题】',
-  '{{竞品标题}}',
-  '',
-  '【竞品五点描述】',
-  '{{竞品五点描述}}',
-  '',
-  '【竞品卖点补充】',
-  '{{竞品卖点补充}}',
-  '',
-  '【自定义要求】',
-  '{{自定义要求}}',
-  '',
-  '【违禁词合规红线】',
-  '{{违禁词合规红线}}',
-  '',
-  '设计要求：',
-  '1. 画面完整统一，构图专业、留白合理；',
-  '2. 文字清晰易读，避免大段文字；',
-  '3. 风格为高级电商营销视觉。'
-].join('\n')
-
-export const DEFAULT_APLUS_COMPLIANCE_REDLINES =
-  '禁止使用“最、第一、100%、永久、根治”等绝对化或无法证实的表述；禁止医疗功效承诺；禁止虚假对比；严格遵守亚马逊商品页面与广告内容规范。'
-
 /** 按模型 ID 查找单价；未知模型回退到 Seedream 5.5。 */
 export function getImageModelPrice(modelId: string | null | undefined): DoubaoImagePrice {
   const id = (modelId ?? '').trim()

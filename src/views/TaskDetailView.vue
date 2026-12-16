@@ -597,10 +597,7 @@ function populateProductForm(taskDetail: NonNullable<typeof detail.value>) {
 
 async function resolveDetailResultUrls(taskDetail: NonNullable<typeof detail.value>) {
   const succeededResults = (taskDetail.results ?? []).filter(
-    (item) =>
-      item.asset_type !== 'aplus' &&
-      item.status !== 'failed' &&
-      Boolean(item.image_path)
+    (item) => item.status !== 'failed' && Boolean(item.image_path)
   )
   const urls = await resolveTaskResultUrls(
     succeededResults.map((item) => item.image_path as string)
@@ -672,9 +669,7 @@ async function refreshDetailSilently() {
 
 function resultFor(row: unknown, index: number): DetailResult | undefined {
   const current = row as SubtemplateRow
-  const results = (detail.value?.results ?? []).filter(
-    (item) => item.asset_type !== 'aplus'
-  )
+  const results = detail.value?.results ?? []
   if (current.id) {
     const exactResults = results.filter((item) => item.subtemplate_id === current.id)
     const exact =
@@ -1571,7 +1566,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="base-info-cell">
               <span class="bi-label">A+数量</span>
-              <span class="bi-value">{{ detail.aplus_count ?? 0 }}</span>
+              <span class="bi-value">0</span>
             </div>
           </div>
         </section>
@@ -2073,7 +2068,7 @@ onBeforeUnmount(() => {
     >
       <template #header><span class="section-title">A+</span></template>
       <div class="placeholder-label">A+专用字段</div>
-      <el-empty description="创建产品后，在「产品详情 → A+区域」配置模型并生成长图" :image-size="64" />
+      <el-empty description="A+生成能力待开发" :image-size="64" />
     </el-card>
 
     <el-card

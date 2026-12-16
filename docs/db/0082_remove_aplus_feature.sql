@@ -1,31 +1,42 @@
 -- ============================================================
--- 0078：A+ 母图与纠正参考图
--- 1) tasks 增加 aplus_master_path / aplus_master_thumbnail_path / aplus_reference_image
--- 2) task_view 暴露上述字段
+-- 0082：移除 A+ 实验功能，恢复到 v0.1.212 数据结构
+-- 1) 删除 A+ 结果、成本流水、队列函数、配置
+-- 2) 删除 tasks / task_results 上的 A+ 字段
+-- 3) 按 0075 基线重建 task_view
 -- 执行位置：Supabase SQL Editor
 -- ============================================================
 
-alter table public.tasks
-  add column if not exists aplus_master_path text;
+delete from public.task_cost_events
+where result_id in (
+  select id from public.task_results where asset_type = 'aplus'
+);
 
-alter table public.tasks
-  add column if not exists aplus_master_thumbnail_path text;
+delete from public.task_results where asset_type = 'aplus';
 
-alter table public.tasks
-  add column if not exists aplus_reference_image text;
+drop function if exists public.claim_next_aplus_task();
 
-comment on column public.tasks.aplus_master_path is 'A+ 未分割完整长图地址';
-comment on column public.tasks.aplus_master_thumbnail_path is 'A+ 完整长图预览缩略图地址';
-comment on column public.tasks.aplus_reference_image is 'A+ 纠正参考图地址';
-
-grant select (aplus_master_path, aplus_master_thumbnail_path, aplus_reference_image)
-  on public.tasks to authenticated;
-grant insert (aplus_master_path, aplus_master_thumbnail_path, aplus_reference_image)
-  on public.tasks to authenticated;
-grant update (aplus_master_path, aplus_master_thumbnail_path, aplus_reference_image)
-  on public.tasks to authenticated;
+delete from public.system_settings
+where key in (
+  'default_aplus_model',
+  'aplus_image_size',
+  'aplus_template',
+  'aplus_compliance_redlines'
+);
 
 drop view if exists public.task_view;
+
+alter table public.tasks
+  drop column if exists aplus_model,
+  drop column if exists aplus_status,
+  drop column if exists aplus_error_message,
+  drop column if exists aplus_note,
+  drop column if exists aplus_master_path,
+  drop column if exists aplus_master_thumbnail_path,
+  drop column if exists aplus_reference_image;
+
+alter table public.task_results
+  drop column if exists asset_type,
+  drop column if exists asset_index;
 
 create view public.task_view as
 select
@@ -54,13 +65,6 @@ select
   t.retry_count,
   t.image_count,
   t.requested_asset_types,
-  t.aplus_model,
-  t.aplus_status,
-  t.aplus_error_message,
-  t.aplus_note,
-  t.aplus_master_path,
-  t.aplus_master_thumbnail_path,
-  t.aplus_reference_image,
   coalesce(r.succeeded_count, 0) as succeeded_count,
   coalesce(r.failed_count, 0) as failed_count,
   coalesce(r.result_models, array[]::text[]) as result_models,
@@ -69,7 +73,6 @@ select
   coalesce(r.result_image_paths, array[]::text[]) as result_image_paths,
   r.first_result_thumbnail,
   coalesce(r.result_thumbnail_paths, array[]::text[]) as result_thumbnail_paths,
-  coalesce(ra.succeeded_count, 0) as aplus_count,
   coalesce(c.actual_cost, 0)::numeric(12,4) as actual_cost,
   t.created_by,
   t.created_at,
@@ -116,17 +119,8 @@ left join (
     (array_agg(coalesce(thumbnail_path, image_path) order by created_at)
       filter (where status = 'succeeded' and image_path is not null)) as result_thumbnail_paths
   from public.task_results
-  where asset_type = 'image'
   group by task_id
 ) r on r.task_id = t.id
-left join (
-  select
-    task_id,
-    count(*) filter (where status = 'succeeded')::int as succeeded_count
-  from public.task_results
-  where asset_type = 'aplus'
-  group by task_id
-) ra on ra.task_id = t.id
 left join (
   select task_id, sum(amount)::numeric(12,4) as actual_cost
   from public.task_cost_events
@@ -137,8 +131,18 @@ where public.is_active_user();
 grant select on public.task_view to authenticated;
 grant select on public.task_view to service_role;
 
+delete from public.schema_migrations
+where name in (
+  '0076_aplus_full_width.sql',
+  '0077_aplus_settings.sql',
+  '0078_aplus_master_and_reference.sql',
+  '0079_aplus_template_text.sql',
+  '0080_aplus_compliance_redlines.sql',
+  '0081_remove_aplus_design_note_alias.sql'
+);
+
 insert into public.schema_migrations (name)
-values ('0078_aplus_master_and_reference.sql')
+values ('0082_remove_aplus_feature.sql')
 on conflict (name) do nothing;
 
 notify pgrst, 'reload schema';

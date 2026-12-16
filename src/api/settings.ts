@@ -1,11 +1,5 @@
 import { requireSupabase } from '@/api/supabase'
-import {
-  APLUS_DEFAULT_MODEL_ID,
-  DEFAULT_APLUS_COMPLIANCE_REDLINES,
-  DEFAULT_APLUS_IMAGE_SIZE,
-  DEFAULT_APLUS_TEMPLATE,
-  FALLBACK_DOUBAO_MODEL_ID
-} from '@/constants/pricing'
+import { FALLBACK_DOUBAO_MODEL_ID } from '@/constants/pricing'
 
 export interface SystemSettings {
   max_concurrent_tasks: number
@@ -386,77 +380,6 @@ export async function saveSystemManagementSettings(
       .select('key')
     if (error) throw new Error(`${key} 保存失败：${error.message}`)
     if (!data?.length) throw new Error(`系统设置缺少 ${key} 记录，请先执行 0069 迁移`)
-  }
-}
-
-export interface AplusSettings {
-  default_model: string
-  image_size: '1K' | '2K' | '4K'
-  template: string
-  compliance_redlines: string
-}
-
-export const DEFAULT_APLUS_SETTINGS: AplusSettings = {
-  default_model: APLUS_DEFAULT_MODEL_ID,
-  image_size: DEFAULT_APLUS_IMAGE_SIZE,
-  template: DEFAULT_APLUS_TEMPLATE,
-  compliance_redlines: DEFAULT_APLUS_COMPLIANCE_REDLINES
-}
-
-/** 读取 A+ 全宽长图配置（管理员）。 */
-export async function fetchAplusSettings(): Promise<AplusSettings> {
-  const supabase = requireSupabase()
-  const { data, error } = await supabase
-    .from('system_settings')
-    .select('key,value')
-    .in('key', [
-      'default_aplus_model',
-      'aplus_image_size',
-      'aplus_template',
-      'aplus_compliance_redlines'
-    ])
-  if (error) throw new Error(error.message)
-
-  const values = Object.fromEntries(
-    ((data ?? []) as SettingRow[]).map((row) => [row.key, row.value])
-  )
-  return {
-    default_model:
-      typeof values.default_aplus_model === 'string' && values.default_aplus_model.trim()
-        ? values.default_aplus_model.trim()
-        : DEFAULT_APLUS_SETTINGS.default_model,
-    image_size:
-      values.aplus_image_size === '1K' || values.aplus_image_size === '2K'
-        ? values.aplus_image_size
-        : '4K',
-    template:
-      typeof values.aplus_template === 'string' && values.aplus_template.trim()
-        ? values.aplus_template.trim()
-        : DEFAULT_APLUS_SETTINGS.template,
-    compliance_redlines:
-      typeof values.aplus_compliance_redlines === 'string'
-        ? values.aplus_compliance_redlines
-        : DEFAULT_APLUS_SETTINGS.compliance_redlines
-  }
-}
-
-/** 保存 A+ 全宽长图配置（管理员）。 */
-export async function saveAplusSettings(settings: AplusSettings): Promise<void> {
-  const supabase = requireSupabase()
-  const entries: Array<[string, string]> = [
-    ['default_aplus_model', settings.default_model.trim()],
-    ['aplus_image_size', settings.image_size],
-    ['aplus_template', settings.template.trim() || DEFAULT_APLUS_TEMPLATE],
-    ['aplus_compliance_redlines', settings.compliance_redlines.trim()]
-  ]
-  for (const [key, value] of entries) {
-    const { data, error } = await supabase
-      .from('system_settings')
-      .update({ value, updated_at: new Date().toISOString() })
-      .eq('key', key)
-      .select('key')
-    if (error) throw new Error(`${key} 保存失败：${error.message}`)
-    if (!data?.length) throw new Error(`系统设置缺少 ${key} 记录，请先执行 0077 迁移`)
   }
 }
 
