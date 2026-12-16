@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   DEFAULT_SYSTEM_SETTINGS,
@@ -25,6 +26,7 @@ const form = reactive<SystemSettings>({ ...DEFAULT_SYSTEM_SETTINGS })
 const aplusLoading = ref(false)
 const aplusSaving = ref(false)
 const aplusForm = reactive<AplusSettings>({ ...DEFAULT_APLUS_SETTINGS })
+const route = useRoute()
 
 const modelOptions = computed(() =>
   IMAGE_MODEL_PRICES.map((item) => ({
@@ -115,6 +117,14 @@ function restoreAplusTemplate() {
 onMounted(() => {
   void load()
   void loadAplus()
+  void nextTick(() => {
+    if (route.name !== 'system-settings-aplus' && route.name !== 'aplus-template-settings') return
+    const targetId =
+      route.name === 'aplus-template-settings'
+        ? 'aplus-template-item'
+        : 'aplus-settings-card'
+    document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
 })
 </script>
 
@@ -303,7 +313,7 @@ onMounted(() => {
       </div>
     </el-card>
 
-    <el-card v-loading="aplusLoading" shadow="never">
+    <el-card id="aplus-settings-card" v-loading="aplusLoading" shadow="never">
       <template #header>
         <div class="card-head">
           <span>A+ 全宽长图配置（管理员专属）</span>
@@ -346,7 +356,7 @@ onMounted(() => {
           </div>
         </el-form-item>
 
-        <el-form-item label="A+ 长图模板" class="form-span-2">
+        <el-form-item id="aplus-template-item" label="A+ 长图模板" class="form-span-2">
           <div class="template-box">
             <el-input
               v-model="aplusForm.template"

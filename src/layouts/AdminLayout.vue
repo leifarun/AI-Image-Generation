@@ -78,7 +78,7 @@ const railDefinitions: RailEntry[] = [
         children: [
           { key: 'products', title: NAV_TITLES.productManagement, path: '/products' },
           { key: 'task-image', title: NAV_TITLES.imageGeneration, path: '/tasks' },
-          { key: 'task-aplus', title: NAV_TITLES.aplusGeneration, disabled: true },
+          { key: 'task-aplus', title: NAV_TITLES.aplusGeneration, path: '/tasks/aplus' },
           { key: 'task-video', title: NAV_TITLES.videoGeneration, disabled: true }
         ]
       }
@@ -94,7 +94,7 @@ const railDefinitions: RailEntry[] = [
         title: '模板',
         children: [
           { key: 'sop-image', title: NAV_TITLES.imageTemplates, path: '/sop-templates' },
-          { key: 'sop-aplus', title: 'A+指令模板', disabled: true },
+          { key: 'sop-aplus', title: 'A+指令模板', path: '/sop-templates/aplus' },
           { key: 'sop-video', title: '视频指令模板', disabled: true }
         ]
       }
@@ -123,7 +123,7 @@ const railDefinitions: RailEntry[] = [
         title: '设置',
         children: [
           { key: 'setting-image', title: NAV_TITLES.imageSettings, path: '/settings/general' },
-          { key: 'setting-aplus', title: 'A+配置', disabled: true },
+          { key: 'setting-aplus', title: 'A+配置', path: '/settings/aplus' },
           { key: 'setting-video', title: '视频配置', disabled: true }
         ]
       }
@@ -406,7 +406,10 @@ const isTaskWorkspaceRoute = computed(
     route.name === 'product-create'
 )
 const isDataListRoute = computed(
-  () => route.name === 'task-list' || route.name === 'product-list'
+  () =>
+    route.name === 'task-list' ||
+    route.name === 'product-list' ||
+    route.name === 'task-aplus-list'
 )
 
 function selectRail(item: RailEntry) {
@@ -432,7 +435,18 @@ function selectMenuItem(item: MenuItem) {
 function isActiveMenuItem(item: MenuItem): boolean {
   if (!item.path) return false
   if (item.path === '/products') return route.path.startsWith('/products')
-  if (item.path === '/tasks') return route.path.startsWith('/tasks')
+  if (item.path === '/tasks') {
+    return route.name === 'task-list' || route.name === 'task-detail'
+  }
+  if (item.key === 'task-aplus') {
+    return route.name === 'task-aplus-list' || route.name === 'task-aplus-detail'
+  }
+  if (item.key === 'setting-aplus') {
+    return route.name === 'system-settings-aplus'
+  }
+  if (item.key === 'sop-aplus') {
+    return route.name === 'aplus-template-settings'
+  }
   return route.path === item.path
 }
 
