@@ -536,6 +536,10 @@ const aplusColumnOptions: ListColumnOption[] = [
   { field: 'model', title: 'Ai模型', exportValue: (row) => (row.aplus_model ? formatDoubaoModelLabel(row.aplus_model) : '跟随系统默认') },
   { field: 'actual_cost_summary', title: '实际成本', exportValue: (row) => Number(row.actual_cost ?? calcActualCost(row.result_models, row.result_reference_counts)).toFixed(2) },
   { field: 'created_at', title: '首次创建时间', exportValue: (row) => formatDateTime(row.created_at) },
+  { field: 'first_completed_at', title: '首次结束时间', exportValue: (row) => formatDateTime(row.first_completed_at) },
+  { field: 'first_gen_duration', title: '首次生成耗时', exportValue: (row) => firstGenerationText(row) },
+  { field: 'first_queue_duration', title: '首次排队耗时', exportValue: (row) => firstQueueText(row) },
+  { field: 'avg_duration', title: '平均生成时间', exportValue: (row) => avgText(row) },
   { field: 'action', title: '操作', locked: true, exportable: false, exportValue: () => '' }
 ]
 
@@ -1070,6 +1074,10 @@ const aplusColumns: VxeGridProps['columns'] = [
   { field: 'model', title: 'Ai模型', width: TABLE_WIDTHS.model, formatter: ({ row }) => row.aplus_model ? formatDoubaoModelLabel(row.aplus_model) : '跟随系统默认' },
   { field: 'actual_cost_summary', title: '实际成本', width: TABLE_WIDTHS.cost, visible: isAdmin.value, slots: { default: 'cost' } },
   { field: 'created_at', title: '首次创建时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+  { field: 'first_completed_at', title: '首次结束时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
+  { field: 'first_gen_duration', title: '首次生成耗时', width: TABLE_WIDTHS.duration, slots: { default: 'gen' } },
+  { field: 'first_queue_duration', title: '首次排队耗时', width: TABLE_WIDTHS.duration, slots: { default: 'queue' } },
+  { field: 'avg_duration', title: '平均生成时间', width: TABLE_WIDTHS.duration, slots: { default: 'avg' } },
   { field: 'action', title: '操作', width: TABLE_WIDTHS.action, fixed: 'right', showOverflow: false, slots: { default: 'action' } }
 ]
 
@@ -1504,7 +1512,7 @@ watch(columnMode, async () => {
             size="small"
             @click="openResults(row)"
           >
-            {{ isAplusMode ? '进入 A+' : '查看' }}
+            查看
           </el-button>
           <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
         </template>

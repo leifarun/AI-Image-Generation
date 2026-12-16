@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
+import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
 import StatusTag from '@/components/StatusTag.vue'
 import {
   fetchTaskDetail,
@@ -12,8 +13,11 @@ import {
   resolveTaskResultUrls,
   type TaskResultRow
 } from '@/api/tasks'
-import { IMAGE_MODEL_PRICES } from '@/constants/pricing'
-import { aplusProjectStatus } from '@/utils/projectStatus'
+import { formatMarketplaceLabel } from '@/constants/marketplace'
+import { IMAGE_MODEL_PRICES, formatDoubaoModelLabel, formatMoney } from '@/constants/pricing'
+import { formatDateTime } from '@/utils/datetime'
+import { aplusProjectStatus, productOverallStatus, productProgress } from '@/utils/projectStatus'
+import { avgText, firstGenerationText, firstQueueText } from '@/utils/taskRow'
 
 type TaskDetail = Awaited<ReturnType<typeof fetchTaskDetail>>
 
@@ -29,6 +33,7 @@ const referenceImageUrl = ref('')
 const aplusUrls = ref<Record<string, string>>({})
 const masterUrl = ref('')
 const masterThumbUrl = ref('')
+const productPanelOpen = ref(false)
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 
 const geminiModels = IMAGE_MODEL_PRICES.filter((item) => item.provider === 'gemini').map(
@@ -36,6 +41,14 @@ const geminiModels = IMAGE_MODEL_PRICES.filter((item) => item.provider === 'gemi
 )
 
 const aplusStatus = computed(() => (task.value ? aplusProjectStatus(task.value) : 'pending_dev'))
+const overallStatus = computed(() => (task.value ? productOverallStatus(task.value) : 'waiting'))
+const overallProgress = computed(() => {
+  if (!task.value) return { done: 0, total: 0 }
+  return productProgress(task.value)
+})
+const aplusModelLabel = computed(() =>
+  task.value?.aplus_model ? formatDoubaoModelLabel(task.value.aplus_model) : '跟随系统默认'
+)
 
 const aplusResults = computed<TaskResultRow[]>(() =>
   (task.value?.results ?? [])
@@ -151,6 +164,87 @@ onBeforeUnmount(() => {
       </el-button>
       <span class="detail-title">A+任务</span>
     </div>
+
+    <el-card v-if="task" shadow="never" class="section-card">
+      <template #header><span class="section-title">基础信息</span></template>
+      <div class="base-info-groups">
+        <section class="base-info-group">
+          <div class="base-info-group-title">三项共用</div>
+          <div class="base-info-grid base-info-grid--common">
+            <div class="base-info-cell"><span class="bi-label">MSKU</span><span class="bi-value">{{ task.msku || '—' }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">竞品ASIN</span><span class="bi-value">{{ task.asin }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">竞品站点</span><span class="bi-value">{{ formatMarketplaceLabel(task.marketplace) }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">递交人</span><span class="bi-value">{{ task.submitter_name || task.creator_name || '—' }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">项目总状态</span><span class="bi-value"><StatusTag :status="overallStatus" /></span></div>
+            <div class="base-info-cell"><span class="bi-label">项目总进度</span><span class="bi-value">{{ overallProgress.done }} / {{ overallProgress.total }}</span></div>
+          </div>
+        </section>
+
+        <section class="base-info-group">
+          <div class="base-info-group-title">A+专用</div>
+          <div class="base-info-grid base-info-grid--aplus">
+            <div class="base-info-cell"><span class="bi-label">A+状态</span><span class="bi-value"><StatusTag :status="aplusStatus" /></span></div>
+            <div class="base-info-cell"><span class="bi-label">A+进度</span><span class="bi-value">{{ Math.min(Number(task.aplus_count ?? 0), 6) }} / 6</span></div>
+            <div class="base-info-cell"><span class="bi-label">A+模型</span><span class="bi-value">{{ aplusModelLabel }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">A+实际成本</span><span class="bi-value">{{ formatMoney(Number(task.actual_cost ?? 0)) }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">首次创建时间</span><span class="bi-value">{{ formatDateTime(task.created_at) }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">首次结束时间</span><span class="bi-value">{{ formatDateTime(task.first_completed_at) }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">首次生成耗时</span><span class="bi-value">{{ firstGenerationText(task) }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">首次排队耗时</span><span class="bi-value">{{ firstQueueText(task) }}</span></div>
+            <div class="base-info-cell"><span class="bi-label">平均生成时间</span><span class="bi-value">{{ avgText(task) }}</span></div>
+          </div>
+        </section>
+      </div>
+    </el-card>
+
+    <el-card v-if="task" shadow="never" class="section-card competitor-card">
+      <template #header>
+        <div class="collapsible-head" @click="productPanelOpen = !productPanelOpen">
+          <el-icon class="collapse-icon">
+            <ArrowDown v-if="productPanelOpen" />
+            <ArrowRight v-else />
+          </el-icon>
+          <span class="section-title">竞品资料</span>
+          <span class="collapse-hint">&gt; 点击展开 / 收起</span>
+        </div>
+      </template>
+      <div v-show="productPanelOpen" class="competitor-grid">
+        <div class="competitor-block">
+          <span class="field-label">竞品品牌名</span>
+          <div class="field-value">{{ task.brand_name || '—' }}</div>
+        </div>
+        <div class="competitor-block">
+          <span class="field-label">竞品标题</span>
+          <div class="field-value">{{ task.product_title || '—' }}</div>
+        </div>
+        <div class="competitor-block wide">
+          <span class="field-label">竞品卖点补充</span>
+          <div class="field-value multiline">{{ task.selling_points || '—' }}</div>
+        </div>
+        <div class="competitor-block wide">
+          <span class="field-label">竞品五点描述</span>
+          <ol v-if="task.product_bullets?.length" class="bullet-list">
+            <li v-for="(item, index) in task.product_bullets" :key="index">{{ item }}</li>
+          </ol>
+          <div v-else class="field-value">—</div>
+        </div>
+        <div class="competitor-block wide">
+          <span class="field-label">竞品图片</span>
+          <div v-if="task.product_images?.length" class="competitor-images">
+            <el-image
+              v-for="(image, index) in task.product_images"
+              :key="`${image}-${index}`"
+              :src="image"
+              :preview-src-list="task.product_images"
+              :initial-index="index"
+              fit="cover"
+              preview-teleported
+            />
+          </div>
+          <div v-else class="field-value">—</div>
+        </div>
+      </div>
+    </el-card>
 
     <el-card v-if="task" shadow="never" class="section-card">
       <template #header><span class="section-title">A+ 长图配置</span></template>
@@ -378,5 +472,136 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   color: #b1b3b8;
+}
+
+.base-info-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.base-info-group-title {
+  margin-bottom: 6px;
+  color: #303133;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.base-info-grid {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid #e6e8eb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.base-info-grid--common {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.base-info-grid--aplus {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.base-info-cell {
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid #e6e8eb;
+  border-bottom: 1px solid #e6e8eb;
+  background: #fff;
+}
+
+.bi-label {
+  color: #909399;
+  font-size: 11px;
+}
+
+.bi-value {
+  overflow: hidden;
+  color: #303133;
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collapsible-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.collapse-icon,
+.collapse-hint {
+  color: #909399;
+  font-size: 11px;
+}
+
+.competitor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.competitor-block {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  background: #fafbfc;
+}
+
+.competitor-block.wide {
+  grid-column: 1 / -1;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #909399;
+  font-size: 11px;
+}
+
+.field-value {
+  color: #303133;
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.field-value.multiline {
+  white-space: pre-wrap;
+}
+
+.bullet-list {
+  margin: 0;
+  padding-left: 20px;
+  color: #303133;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.bullet-list li + li {
+  margin-top: 5px;
+}
+
+.competitor-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.competitor-images :deep(.el-image) {
+  width: 72px;
+  height: 72px;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+  background: #fff;
 }
 </style>
