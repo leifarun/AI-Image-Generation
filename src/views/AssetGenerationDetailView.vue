@@ -14,8 +14,6 @@ import { aplusProjectStatus } from '@/utils/projectStatus'
 
 type TaskDetail = Awaited<ReturnType<typeof fetchTaskDetail>>
 
-const APLUS_DEFAULT_MODEL = 'gemini-nano-banana-2.1-c'
-
 const route = useRoute()
 const router = useRouter()
 const assetType = computed(() => route.meta.assetType as 'aplus' | 'video')
@@ -24,7 +22,7 @@ const isAplus = computed(() => assetType.value === 'aplus')
 const task = ref<TaskDetail | null>(null)
 const loading = ref(false)
 const generating = ref(false)
-const model = ref(APLUS_DEFAULT_MODEL)
+const model = ref('')
 const note = ref('')
 const aplusUrls = ref<Record<string, string>>({})
 let pollTimer: ReturnType<typeof setTimeout> | null = null
@@ -70,7 +68,7 @@ async function loadTask() {
 
 async function generate() {
   if (!task.value) return
-  if (!geminiModels.some((item) => item.value === model.value)) {
+  if (model.value && !geminiModels.some((item) => item.value === model.value)) {
     ElMessage.error('A+ 长图目前只支持 Gemini 模型')
     return
   }
@@ -118,6 +116,7 @@ onBeforeUnmount(() => {
           <div class="config-row">
             <span class="config-label">Ai 模型</span>
             <el-select v-model="model" size="small" style="width: 260px">
+              <el-option value="" label="跟随系统默认（推荐）" />
               <el-option
                 v-for="item in geminiModels"
                 :key="item.value"

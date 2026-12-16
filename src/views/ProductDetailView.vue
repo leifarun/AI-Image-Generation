@@ -22,6 +22,7 @@ const router = useRouter()
 const detail = ref<ProductDetail | null>(null)
 const loading = ref(false)
 const imageUrls = ref<Record<string, string>>({})
+const aplusUrls = ref<Record<string, string>>({})
 const templates = ref<SopTemplateRow[]>([])
 const productPanelOpen = ref(false)
 
@@ -32,6 +33,15 @@ const requestedAssetTypes = computed<AssetType[]>(() => {
 })
 const imageResults = computed(() =>
   (detail.value?.results ?? []).filter((item) => item.asset_type !== 'aplus')
+)
+const aplusItems = computed(() =>
+  (detail.value?.results ?? [])
+    .filter((item) => item.asset_type === 'aplus' && item.status === 'succeeded')
+    .sort((a, b) => (a.asset_index ?? 0) - (b.asset_index ?? 0))
+    .map((item) => ({ id: item.id, url: aplusUrls.value[item.id] ?? '' }))
+)
+const aplusPreviewList = computed(() =>
+  aplusItems.value.map((item) => item.url).filter(Boolean)
 )
 const failedImageCount = computed(
   () => (detail.value?.results ?? []).filter((item) => item.status === 'failed').length
@@ -123,6 +133,20 @@ async function loadDetail() {
       .map((item) => item.image_path as string)
     const urls = await resolveTaskResultUrls(paths)
     imageUrls.value = Object.fromEntries(paths.map((path, index) => [path, urls[index] ?? path]))
+
+    const aplusResults = (result.results ?? [])
+      .filter((item) => item.asset_type === 'aplus' && item.status === 'succeeded')
+      .sort((a, b) => (a.asset_index ?? 0) - (b.asset_index ?? 0))
+    const aplusPaths = aplusResults.map(
+      (item) => item.thumbnail_path || item.image_path || ''
+    )
+    const aplusResolved = await resolveTaskResultUrls(aplusPaths)
+    aplusUrls.value = Object.fromEntries(
+      aplusResults.map((item, index) => [
+        item.id,
+        aplusResolved[index] ?? aplusPaths[index] ?? ''
+      ])
+    )
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '产品详情加载失败')
   } finally {
@@ -346,6 +370,24 @@ onMounted(loadDetail)
           </div>
           <div v-if="failedImageCount" class="failed-summary">
             另有 {{ failedImageCount }} 个失败结果，可进入图片生成页重做。
+          </div>
+        </template>
+        <template v-else-if="section.type === 'aplus' && aplusItems.length">
+          <div class="aplus-overview-grid">
+            <div v-for="(item, index) in aplusItems" :key="item.id" class="aplus-overview-item">
+              <span class="aplus-overview-label">第 {{ index + 1 }} 段</span>
+              <el-image
+                v-if="item.url"
+                :src="item.url"
+                :preview-src-list="aplusPreviewList"
+                :initial-index="index"
+                :z-index="4000"
+                preview-teleported
+                fit="contain"
+                class="aplus-overview-thumb"
+              />
+              <div v-else class="aplus-overview-thumb aplus-overview-empty">无图</div>
+            </div>
           </div>
         </template>
         <el-empty
@@ -606,6 +648,41 @@ onMounted(loadDetail)
   margin-top: 10px;
   color: #e6a23c;
   font-size: 12px;
+}
+
+.aplus-overview-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aplus-overview-item {
+  width: 100%;
+  max-width: 760px;
+}
+
+.aplus-overview-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #909399;
+  font-size: 11px;
+}
+
+.aplus-overview-thumb {
+  display: flex;
+  width: 100%;
+  height: 128px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+
+.aplus-overview-empty {
+  color: #b1b3b8;
+  font-size: 13px;
 }
 
 .asset-section :deep(.el-empty) {

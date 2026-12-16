@@ -490,7 +490,7 @@ export async function startAplusGeneration(
   const { error } = await supabase
     .from('tasks')
     .update({
-      aplus_model: model.trim(),
+      aplus_model: model.trim() || null,
       aplus_note: note.trim() || null,
       aplus_status: 'queued',
       aplus_error_message: null
