@@ -19,6 +19,7 @@ import { IMAGE_MODEL_PRICES, formatDoubaoModelLabel, formatMoney } from '@/const
 import { formatDateTime } from '@/utils/datetime'
 import { aplusProjectStatus, productOverallStatus, productProgress } from '@/utils/projectStatus'
 import { avgText, firstGenerationText, firstQueueText } from '@/utils/taskRow'
+import { stitchImagesVertically } from '@/utils/imageStitch'
 
 type TaskDetail = Awaited<ReturnType<typeof fetchTaskDetail>>
 
@@ -116,6 +117,17 @@ async function loadTask() {
     const masterResolved = await resolveTaskResultUrls(masterPaths)
     masterThumbUrl.value = masterResolved[0] ?? ''
     masterUrl.value = masterResolved[1] ?? ''
+
+    // 历史任务未保存母图时，用 6 张切片在浏览器里拼回完整长图。
+    if ((!masterThumbUrl.value || !masterUrl.value) && fullUrls.some(Boolean)) {
+      try {
+        const stitched = await stitchImagesVertically(fullUrls)
+        if (!masterThumbUrl.value) masterThumbUrl.value = stitched
+        if (!masterUrl.value) masterUrl.value = stitched
+      } catch (error) {
+        console.error('[A+] 历史切片拼接完整长图失败:', error)
+      }
+    }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '详情加载失败')
   } finally {

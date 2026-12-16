@@ -9,6 +9,7 @@ import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatMoney } from '@/constants/pricing'
 import { formatDate } from '@/utils/datetime'
+import { stitchImagesVertically } from '@/utils/imageStitch'
 import {
   productOverallStatus,
   productProgress,
@@ -157,6 +158,20 @@ async function loadDetail() {
     const masterResolved = await resolveTaskResultUrls(masterPaths)
     aplusMasterThumb.value = masterResolved[0] ?? ''
     aplusMaster.value = masterResolved[1] ?? ''
+
+    if ((!aplusMasterThumb.value || !aplusMaster.value) && aplusResults.length) {
+      try {
+        const fullSlicePaths = aplusResults.map((item) => item.image_path || '')
+        const fullSliceUrls = await resolveTaskResultUrls(fullSlicePaths)
+        const stitched = await stitchImagesVertically(
+          fullSliceUrls.filter(Boolean)
+        )
+        if (!aplusMasterThumb.value) aplusMasterThumb.value = stitched
+        if (!aplusMaster.value) aplusMaster.value = stitched
+      } catch (error) {
+        console.error('[A+] 历史切片拼接完整长图失败:', error)
+      }
+    }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '产品详情加载失败')
   } finally {
