@@ -1514,7 +1514,15 @@ watch(columnMode, async () => {
           >
             查看
           </el-button>
-          <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
+          <el-button
+            v-if="isProductMode"
+            link
+            type="danger"
+            size="small"
+            @click="handleDelete(row)"
+          >
+            删除
+          </el-button>
         </template>
         <template #empty>
           <el-empty
