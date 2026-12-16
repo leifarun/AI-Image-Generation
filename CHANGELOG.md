@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.1.229] - 2026-12-16
+
+### 定价更新
+
+- 按 4SAPI 模型广场截图同步现有模型单价：
+  - GPT Image 2.6 Flare：¥0.20 → ¥0.16/次
+  - GPT Image 2.6 Sunburst：¥0.25 → ¥0.20/次
+  - Gemini 3 Pro Image C：¥0.36 → ¥0.24/次
+  - Gemini 3.1 Flash Image C：保持 ¥0.24/次
+  - Nano Banana 2.1 C：保持 ¥0.24/次
+- 新增 4SAPI Gemini 模型 `gemini-nano-banana-3-c`（Nano Banana 3 C），按 ¥0.24/次计费。
+- 预计成本、任务实际成本流水和额度占用统一使用更新后的共享定价；不改写历史成本流水。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run test:unit` 通过。
+- `npm run build` 通过。
+
 ## [0.1.228] - 2026-12-16
 
 ### 移除

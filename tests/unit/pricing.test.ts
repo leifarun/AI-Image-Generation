@@ -9,13 +9,18 @@ import {
 describe('模型定价', () => {
   it('Gemini C 系列按实际人民币单次价格计费', () => {
     expect(getDoubaoImagePrice('gemini-3.1-flash-image-c').outputPrice).toBe(0.24)
-    expect(getDoubaoImagePrice('gemini-3-pro-image-c').outputPrice).toBe(0.36)
+    expect(getDoubaoImagePrice('gemini-3-pro-image-c').outputPrice).toBe(0.24)
+    const nanoBanana3 = getDoubaoImagePrice('gemini-nano-banana-3-c')
+    expect(nanoBanana3.provider).toBe('gemini')
+    expect(nanoBanana3.billingMode).toBe('per_call')
+    expect(nanoBanana3.outputPrice).toBe(0.24)
     expect(getDoubaoImagePrice('gemini-nano-banana-2.1-c').outputPrice).toBe(0.24)
   })
 
   it('按次计费模型不计算参考图输入成本', () => {
-    expect(calcImageCost('gemini-3-pro-image-c', 10)).toBe(0.36)
-    expect(calcImageCost('gpt-image-2.6-flare-c', 9)).toBe(0.2)
+    expect(calcImageCost('gemini-3-pro-image-c', 10)).toBe(0.24)
+    expect(calcImageCost('gpt-image-2.6-flare-c', 9)).toBe(0.16)
+    expect(calcImageCost('gpt-image-2.6-sunburst-c', 9)).toBe(0.2)
   })
 
   it('未知模型回退到默认豆包模型', () => {
@@ -37,6 +42,6 @@ describe('模型定价', () => {
       ['gemini-3.1-flash-image-c', 'gpt-image-2.6-sunburst-c'],
       [10, 10]
     )
-    expect(total).toBe(0.49)
+    expect(total).toBe(0.44)
   })
 })

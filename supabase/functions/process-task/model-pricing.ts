@@ -47,7 +47,7 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     label: 'GPT Image 2.6 Flare',
     provider: '4sapi',
     billingMode: 'per_call',
-    outputPrice: 0.2,
+    outputPrice: 0.16,
     inputPrice: 0,
     inputFirstFree: true
   },
@@ -56,7 +56,7 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     label: 'GPT Image 2.6 Sunburst',
     provider: '4sapi',
     billingMode: 'per_call',
-    outputPrice: 0.25,
+    outputPrice: 0.2,
     inputPrice: 0,
     inputFirstFree: true
   },
@@ -74,7 +74,16 @@ export const IMAGE_MODEL_PRICES: DoubaoImagePrice[] = [
     label: 'Gemini 3 Pro Image C',
     provider: 'gemini',
     billingMode: 'per_call',
-    outputPrice: 0.36,
+    outputPrice: 0.24,
+    inputPrice: 0,
+    inputFirstFree: true
+  },
+  {
+    modelId: 'gemini-nano-banana-3-c',
+    label: 'Nano Banana 3 C',
+    provider: 'gemini',
+    billingMode: 'per_call',
+    outputPrice: 0.24,
     inputPrice: 0,
     inputFirstFree: true
   },
@@ -105,6 +114,7 @@ export const FOURS_API_OPENAI_IMAGE_MODEL_IDS = [
 export const FOURS_API_GEMINI_IMAGE_MODEL_IDS = [
   'gemini-3.1-flash-image-c',
   'gemini-3-pro-image-c',
+  'gemini-nano-banana-3-c',
   'gemini-nano-banana-2.1-c'
 ]
 
