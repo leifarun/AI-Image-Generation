@@ -229,18 +229,51 @@ async function healStuckTasks(): Promise<void> {
   // A+ 使用独立状态，同样处理长时间停在 generating 的僵尸任务。
   const { data: aplusStuck, error: aplusError } = await supabase
     .from('tasks')
-    .select('id')
+    .select('id, aplus_status')
     .eq('aplus_status', 'generating')
     .lt('updated_at', cutoff)
   if (aplusError) {
     console.error('[自愈] 读取卡死 A+ 任务失败:', aplusError)
     return
   }
-  for (const task of aplusStuck ?? []) {
-    await supabase.from('tasks').update({
-      aplus_status: 'queued',
-      aplus_error_message: '生成超时，已自动重新排队'
-    }).eq('id', task.id)
+
+  // 已被自动重新排队、但实际已有 6 段成功切片的 A+ 任务。
+  const { data: aplusRequeued } = await supabase
+    .from('tasks')
+    .select('id, aplus_status')
+    .eq('aplus_status', 'queued')
+    .eq('aplus_error_message', '生成超时，已自动重新排队')
+
+  const candidates = [...(aplusStuck ?? []), ...(aplusRequeued ?? [])]
+  const handled = new Set<string>()
+  for (const task of candidates) {
+    if (handled.has(task.id)) continue
+    handled.add(task.id)
+
+    const { data: succeededRows } = await supabase
+      .from('task_results')
+      .select('asset_index')
+      .eq('task_id', task.id)
+      .eq('asset_type', 'aplus')
+      .eq('status', 'succeeded')
+    const completedIndexes = new Set(
+      (succeededRows ?? [])
+        .map((row) => row.asset_index)
+        .filter((index): index is number => typeof index === 'number')
+    )
+
+    if (completedIndexes.size >= APLUS_SEGMENTS) {
+      // 已有完整结果：直接判定成功，不再重做。
+      await supabase.from('tasks').update({
+        aplus_status: 'succeeded',
+        aplus_error_message: null
+      }).eq('id', task.id)
+    } else if (task.aplus_status === 'generating') {
+      await supabase.from('tasks').update({
+        aplus_status: 'queued',
+        aplus_error_message: '生成超时，已自动重新排队'
+      }).eq('id', task.id)
+    }
   }
 }
 
@@ -1057,6 +1090,12 @@ async function persistAplusLongImage(
     }
     if (!firstResultId) firstResultId = inserted.id
   }
+
+  // 6 段切片已完整保存，立即标记 A+ 成功，避免后续保存母图耗时被平台截断时误判卡死。
+  await supabase.from('tasks').update({
+    aplus_status: 'succeeded',
+    aplus_error_message: null
+  }).eq('id', taskId)
 
   // 保存未分割的完整母图与预览缩略图，供产品详情和 A+ 任务页展示。
   const masterBytes = await encodeJpegWithinSizeLimit(master, MAX_RESULT_IMAGE_BYTES)
