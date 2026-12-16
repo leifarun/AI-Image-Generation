@@ -50,6 +50,12 @@ const aplusImageSizeOptions = APLUS_IMAGE_SIZES.map((size) => ({
 const aplusPlaceholderHint =
   '占位符：{{图片数量}} {{竞品品牌名}} {{竞品标题}} {{竞品五点描述}} {{竞品卖点补充}} {{A+设计说明}}'
 
+const pageHeading = computed(() => {
+  if (route.name === 'aplus-template-settings') return 'A+ 长图模板（管理员专属）'
+  if (route.name === 'system-settings-aplus') return 'A+ 配置（管理员专属）'
+  return '图片配置（管理员专属）'
+})
+
 const outputFormatOptions = [
   { value: 'jpeg', label: 'JPEG（.jpg）' },
   { value: 'png', label: 'PNG（.png）' }
@@ -133,7 +139,7 @@ onMounted(() => {
     <el-card shadow="never">
       <template #header>
         <div class="card-head">
-          <span>图片配置（管理员专属）</span>
+          <span>{{ pageHeading }}</span>
           <el-button type="primary" :loading="saving" @click="handleSave">保存设置</el-button>
         </div>
       </template>
