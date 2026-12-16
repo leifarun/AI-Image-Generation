@@ -135,11 +135,17 @@ export const DEFAULT_APLUS_TEMPLATE = [
   '【A+ 设计说明】',
   '{{A+设计说明}}',
   '',
+  '【违禁词合规红线】',
+  '{{违禁词合规红线}}',
+  '',
   '设计要求：',
   '1. 画面完整统一，构图专业、留白合理；',
   '2. 文字清晰易读，避免大段文字；',
   '3. 风格为高级电商营销视觉。'
 ].join('\n')
+
+export const DEFAULT_APLUS_COMPLIANCE_REDLINES =
+  '禁止使用“最、第一、100%、永久、根治”等绝对化或无法证实的表述；禁止医疗功效承诺；禁止虚假对比；严格遵守亚马逊商品页面与广告内容规范。'
 
 /** 按模型 ID 查找单价；未知模型回退到 Seedream 5.5。 */
 export function getImageModelPrice(modelId: string | null | undefined): DoubaoImagePrice {

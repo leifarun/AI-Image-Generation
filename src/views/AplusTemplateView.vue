@@ -7,14 +7,31 @@ import {
   saveAplusSettings,
   type AplusSettings
 } from '@/api/settings'
-import { DEFAULT_APLUS_TEMPLATE } from '@/constants/pricing'
+import {
+  DEFAULT_APLUS_COMPLIANCE_REDLINES,
+  DEFAULT_APLUS_TEMPLATE
+} from '@/constants/pricing'
 
 const loading = ref(false)
 const saving = ref(false)
 const form = reactive<AplusSettings>({ ...DEFAULT_APLUS_SETTINGS })
 
-const placeholderHint =
-  '占位符：{{竞品品牌名}} {{竞品标题}} {{竞品五点描述}} {{竞品卖点补充}} {{A+设计说明}}'
+const placeholders = [
+  { key: '{{竞品图片}}', desc: '竞品图片' },
+  { key: '{{竞品品牌名}}', desc: '竞品品牌名' },
+  { key: '{{竞品标题}}', desc: '竞品标题' },
+  { key: '{{竞品五点描述}}', desc: '竞品五点描述' },
+  { key: '{{竞品卖点补充}}', desc: '竞品卖点补充' },
+  { key: '{{竞品资料}}', desc: '全部竞品资料' },
+  { key: '{{纠正参考图}}', desc: '纠正参考图' },
+  { key: '{{自定义要求}}', desc: '自定义要求' },
+  { key: '{{A+设计说明}}', desc: 'A+设计说明（同自定义要求）' },
+  { key: '{{违禁词合规红线}}', desc: '违禁词合规红线' }
+]
+
+function insertPlaceholder(key: string, target: 'template' | 'compliance_redlines' = 'template') {
+  form[target] += key
+}
 
 async function load() {
   loading.value = true
@@ -41,6 +58,7 @@ async function save() {
 
 function restore() {
   form.template = DEFAULT_APLUS_TEMPLATE
+  form.compliance_redlines = DEFAULT_APLUS_COMPLIANCE_REDLINES
 }
 
 onMounted(load)
@@ -59,13 +77,47 @@ onMounted(load)
         </div>
       </template>
 
-      <el-input
-        v-model="form.template"
-        type="textarea"
-        :rows="20"
-        placeholder="输入 A+ 长图指令模板"
-      />
-      <div class="field-help">{{ placeholderHint }}</div>
+      <el-form label-position="top">
+        <el-form-item label="违禁词合规红线（可选）">
+          <el-input
+            v-model="form.compliance_redlines"
+            type="textarea"
+            :rows="4"
+            placeholder="填写本模板需要遵守的违禁词和合规边界"
+          />
+          <div class="placeholder-bar">
+            <span class="ph-label">红线内可插入变量：</span>
+            <el-tag
+              v-for="p in placeholders"
+              :key="`redline-${p.key}`"
+              class="ph-tag"
+              size="small"
+              :title="p.desc"
+              @click="insertPlaceholder(p.key, 'compliance_redlines')"
+            >{{ p.key }}</el-tag>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="指令内容">
+          <el-input
+            v-model="form.template"
+            type="textarea"
+            :rows="18"
+            placeholder="输入 A+ 长图指令模板"
+          />
+          <div class="placeholder-bar">
+            <span class="ph-label">可插入变量：</span>
+            <el-tag
+              v-for="p in placeholders"
+              :key="`content-${p.key}`"
+              class="ph-tag"
+              size="small"
+              :title="p.desc"
+              @click="insertPlaceholder(p.key, 'template')"
+            >{{ p.key }}</el-tag>
+          </div>
+        </el-form-item>
+      </el-form>
     </el-card>
   </div>
 </template>
@@ -92,5 +144,23 @@ onMounted(load)
   margin-top: 8px;
   color: #909399;
   font-size: 12px;
+}
+
+.placeholder-bar {
+  width: 100%;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ph-label {
+  color: #909399;
+  font-size: 12px;
+}
+
+.ph-tag {
+  cursor: pointer;
 }
 </style>

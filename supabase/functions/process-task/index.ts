@@ -8,6 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { Image } from 'npm:imagescript@4.0.0'
 import {
   APLUS_DEFAULT_MODEL_ID,
+  DEFAULT_APLUS_COMPLIANCE_REDLINES,
   DEFAULT_APLUS_IMAGE_SIZE,
   DEFAULT_APLUS_TEMPLATE,
   FOURS_API_GEMINI_IMAGE_MODEL_IDS,
@@ -108,6 +109,7 @@ interface RuntimeSettings {
   aplusModel: string
   aplusImageSize: AplusImageSize
   aplusTemplate: string
+  aplusComplianceRedlines: string
 }
 
 // ---------- 主入口 ----------
@@ -965,6 +967,9 @@ async function handleAplusTask(taskId: string): Promise<void> {
     bullets: productBullets ?? [],
     sellingPoints: t.selling_points ?? '',
     note: t.aplus_note?.trim() ?? '',
+    correctionImage,
+    imageUrls: (productImages ?? []).filter(Boolean),
+    complianceRedlines: runtimeSettings.aplusComplianceRedlines,
     segments: APLUS_SEGMENTS
   })
 
@@ -995,6 +1000,9 @@ function buildAplusPrompt(template: string, ctx: {
   bullets: string[]
   sellingPoints: string
   note: string
+  correctionImage: string
+  imageUrls: string[]
+  complianceRedlines: string
   segments: number
 }): string {
   const bullets = (ctx.bullets ?? [])
@@ -1002,15 +1010,23 @@ function buildAplusPrompt(template: string, ctx: {
     .join('\n')
   const selling = (ctx.sellingPoints ?? '').trim()
   const note = (ctx.note ?? '').trim()
+  const imageText = (ctx.imageUrls ?? []).join('\n')
+  const complianceText = (ctx.complianceRedlines ?? '').trim()
+  const correctionText = (ctx.correctionImage ?? '').trim()
   const data: Record<string, string> = {
     '图片数量': String(ctx.segments),
+    '竞品图片': imageText,
     '竞品品牌名': ctx.brand || '（无）',
     '竞品标题': ctx.title || '（无）',
     '竞品五点描述': bullets || '（无）',
     '竞品卖点补充': selling || '（无）',
-    'A+设计说明': note || '按亚马逊 Premium A+ 全宽长图的常见营销风格设计。'
+    '竞品资料': `【竞品品牌】\n${ctx.brand || '（无）'}\n【竞品标题】\n${ctx.title || '（无）'}\n【竞品五点描述】\n${bullets || '（无）'}\n【竞品卖点补充】\n${selling || '（无）'}`,
+    'A+设计说明': note || '按高级电商营销风格设计。',
+    '自定义要求': note,
+    '纠正参考图': correctionText,
+    '违禁词合规红线': complianceText
   }
-  const pattern = /\{\{(图片数量|竞品品牌名|竞品标题|竞品五点描述|竞品卖点补充|A\+设计说明)\}\}/g
+  const pattern = /\{\{(图片数量|竞品图片|竞品品牌名|竞品标题|竞品五点描述|竞品卖点补充|竞品资料|A\+设计说明|自定义要求|纠正参考图|违禁词合规红线)\}\}/g
   return (template || DEFAULT_APLUS_TEMPLATE).replace(pattern, (_, key: string) => data[key] ?? '')
 }
 
@@ -1173,7 +1189,8 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     'reference_image_limit',
     'default_aplus_model',
     'aplus_image_size',
-    'aplus_template'
+    'aplus_template',
+    'aplus_compliance_redlines'
   ]
   const { data, error } = await supabase
     .from('system_settings')
@@ -1242,6 +1259,10 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     typeof values.aplus_template === 'string' && values.aplus_template.trim()
       ? values.aplus_template.trim()
       : DEFAULT_APLUS_TEMPLATE
+  const aplusComplianceRedlines =
+    typeof values.aplus_compliance_redlines === 'string'
+      ? values.aplus_compliance_redlines
+      : DEFAULT_APLUS_COMPLIANCE_REDLINES
 
   return {
     model,
@@ -1257,7 +1278,8 @@ async function resolveRuntimeSettings(): Promise<RuntimeSettings> {
     referenceImageLimit,
     aplusModel,
     aplusImageSize,
-    aplusTemplate
+    aplusTemplate,
+    aplusComplianceRedlines
   }
 }
 
