@@ -117,6 +117,8 @@ export interface TaskListQuery {
   keywordMode?: 'exact' | 'fuzzy'
   status?: string
   statuses?: string[]
+  /** 默认按图片展示状态过滤；A+ 列表按 aplus_status 过滤。 */
+  statusMode?: 'image' | 'aplus'
   marketplace?: string
   brand?: string
   creator?: string
@@ -156,8 +158,25 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
     }
   }
   if (query.assetType) builder = builder.contains('requested_asset_types', [query.assetType])
-  if (query.status) builder = builder.eq('display_status', query.status)
-  if (query.statuses?.length) builder = builder.in('display_status', query.statuses)
+  if (query.status) {
+    if (query.statusMode === 'aplus') {
+      if (query.status === 'waiting') {
+        builder = builder.in('aplus_status', ['queued', 'generating'])
+      } else if (query.status === 'pending_dev') {
+        builder = builder.is('aplus_status', null)
+      } else {
+        builder = builder.eq('aplus_status', query.status)
+      }
+    } else {
+      builder = builder.eq('display_status', query.status)
+    }
+  }
+  if (query.statuses?.length) {
+    builder = builder.in(
+      query.statusMode === 'aplus' ? 'aplus_status' : 'display_status',
+      query.statuses
+    )
+  }
   if (query.marketplace) builder = builder.eq('marketplace', query.marketplace)
   if (query.brand) builder = builder.ilike('brand_name', `%${query.brand.trim()}%`)
   if (query.creator) builder = builder.ilike('submitter_name', `%${query.creator.trim()}%`)

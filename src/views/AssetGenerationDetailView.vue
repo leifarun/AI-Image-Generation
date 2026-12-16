@@ -106,7 +106,7 @@ onBeforeUnmount(() => {
       <el-button size="small" @click="router.push(`/products/${route.params.id}`)">
         返回产品详情
       </el-button>
-      <span class="detail-title">{{ isAplus ? 'A+生成' : '视频生成' }}</span>
+      <span class="detail-title">{{ isAplus ? 'A+任务' : '视频生成' }}</span>
     </div>
 
     <template v-if="isAplus">

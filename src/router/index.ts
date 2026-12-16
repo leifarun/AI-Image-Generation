@@ -53,14 +53,14 @@ const router = createRouter({
         {
           path: 'tasks/aplus',
           name: 'task-aplus-list',
-          component: () => import('@/views/AplusListView.vue'),
+          component: () => import('@/views/TaskListView.vue'),
           meta: { title: NAV_TITLES.aplusGeneration }
         },
         {
           path: 'tasks/:id/aplus',
           name: 'task-aplus-detail',
           component: () => import('@/views/AssetGenerationDetailView.vue'),
-          meta: { title: NAV_TITLES.aplusGeneration, assetType: 'aplus' }
+          meta: { title: 'A+任务', assetType: 'aplus' }
         },
         {
           path: 'tasks/:id/video',
