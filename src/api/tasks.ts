@@ -35,6 +35,9 @@ export interface TaskRow {
   aplus_status: string | null
   aplus_error_message: string | null
   aplus_note: string | null
+  aplus_master_path: string | null
+  aplus_master_thumbnail_path: string | null
+  aplus_reference_image: string | null
   aplus_count: number
   succeeded_count: number
   failed_count?: number
@@ -519,6 +522,16 @@ export async function startAplusGeneration(
   void supabase.functions.invoke('process-task').catch(() => {
     // 触发失败不影响任务状态（cron 也会兜底）
   })
+}
+
+/** 保存 A+ 纠正参考图（生成前或生成后均可）。 */
+export async function saveAplusReferenceImage(id: string, imageUrl: string): Promise<void> {
+  const supabase = requireSupabase()
+  const { error } = await supabase
+    .from('tasks')
+    .update({ aplus_reference_image: imageUrl.trim() || null })
+    .eq('id', id)
+  if (error) throw new Error(error.message)
 }
 
 function extractResultPath(stored: string): string | null {

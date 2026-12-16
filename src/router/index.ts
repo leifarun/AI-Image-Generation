@@ -83,7 +83,7 @@ const router = createRouter({
         {
           path: 'sop-templates/aplus',
           name: 'aplus-template-settings',
-          component: () => import('@/views/SystemSettingsView.vue'),
+          component: () => import('@/views/AplusTemplateView.vue'),
           meta: { title: 'A+指令模板', requiresAdmin: true }
         },
         {
@@ -107,7 +107,7 @@ const router = createRouter({
         {
           path: 'settings/aplus',
           name: 'system-settings-aplus',
-          component: () => import('@/views/SystemSettingsView.vue'),
+          component: () => import('@/views/AplusSettingsView.vue'),
           meta: { title: 'A+配置', requiresAdmin: true }
         },
         {

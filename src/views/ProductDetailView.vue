@@ -23,6 +23,8 @@ const detail = ref<ProductDetail | null>(null)
 const loading = ref(false)
 const imageUrls = ref<Record<string, string>>({})
 const aplusUrls = ref<Record<string, string>>({})
+const aplusMasterThumb = ref('')
+const aplusMaster = ref('')
 const templates = ref<SopTemplateRow[]>([])
 const productPanelOpen = ref(false)
 
@@ -147,6 +149,14 @@ async function loadDetail() {
         aplusResolved[index] ?? aplusPaths[index] ?? ''
       ])
     )
+
+    const masterPaths = [
+      result.aplus_master_thumbnail_path || '',
+      result.aplus_master_path || ''
+    ]
+    const masterResolved = await resolveTaskResultUrls(masterPaths)
+    aplusMasterThumb.value = masterResolved[0] ?? ''
+    aplusMaster.value = masterResolved[1] ?? ''
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '产品详情加载失败')
   } finally {
@@ -373,9 +383,21 @@ onMounted(loadDetail)
           </div>
         </template>
         <template v-else-if="section.type === 'aplus' && aplusItems.length">
+          <div class="aplus-master-preview">
+            <span class="aplus-overview-label">未分割完整长图</span>
+            <el-image
+              v-if="aplusMasterThumb"
+              :src="aplusMasterThumb"
+              :preview-src-list="aplusMaster ? [aplusMaster] : []"
+              :z-index="4000"
+              preview-teleported
+              fit="contain"
+              class="aplus-overview-thumb aplus-master-thumb"
+            />
+          </div>
           <div class="aplus-overview-grid">
             <div v-for="(item, index) in aplusItems" :key="item.id" class="aplus-overview-item">
-              <span class="aplus-overview-label">第 {{ index + 1 }} 段</span>
+              <span class="aplus-overview-label">第 {{ index + 1 }} 段 · 1464×600</span>
               <el-image
                 v-if="item.url"
                 :src="item.url"
@@ -654,6 +676,15 @@ onMounted(loadDetail)
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.aplus-master-preview {
+  margin-bottom: 14px;
+}
+
+.aplus-master-thumb {
+  height: auto;
+  min-height: 160px;
 }
 
 .aplus-overview-item {

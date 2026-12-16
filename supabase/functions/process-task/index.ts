@@ -90,6 +90,7 @@ interface TaskRow {
   aplus_model: string | null
   aplus_status: string | null
   aplus_note: string | null
+  aplus_reference_image: string | null
 }
 
 interface RuntimeSettings {
@@ -906,9 +907,16 @@ async function handleAplusTask(taskId: string): Promise<void> {
     }).eq('id', taskId)
   }
 
-  const referenceUrls = (productImages ?? [])
+  const correctionImage = (t.aplus_reference_image ?? '').trim()
+  const productReferenceLimit = correctionImage
+    ? Math.max(0, runtimeSettings.referenceImageLimit - 1)
+    : runtimeSettings.referenceImageLimit
+  const productReferenceUrls = (productImages ?? [])
     .filter(Boolean)
-    .slice(0, runtimeSettings.referenceImageLimit)
+    .slice(0, productReferenceLimit)
+  const referenceUrls = correctionImage
+    ? [correctionImage, ...productReferenceUrls]
+    : productReferenceUrls
   const referenceImages = await prepareReferenceImages(
     referenceUrls,
     taskId,
@@ -997,26 +1005,30 @@ async function persistAplusLongImage(
   referenceCount: number
 ): Promise<void> {
   const master = await Image.decode(source)
-  if (master.width !== APLUS_MASTER_WIDTH || master.height !== APLUS_MASTER_HEIGHT) {
-    master.resize({
-      width: APLUS_MASTER_WIDTH,
-      height: APLUS_MASTER_HEIGHT,
-      fit: 'cover',
-      mode: 'bicubic'
-    })
-  }
   console.log(
-    `[A+ ${taskId}] 母图已归一化为 ${master.width}x${master.height}`
+    `[A+ ${taskId}] Gemini 原始母图 ${master.width}x${master.height}`
   )
+
+  // 按 Gemini 实际输出高度等分 6 段，再逐段精确拉伸到 1464x600，
+  // 不裁剪左右两侧，保证 6 段拼回去是一张连续长图。
+  const segmentHeight = Math.floor(master.height / APLUS_SEGMENTS)
+  if (segmentHeight < 1) {
+    throw new Error('A+ 母图高度不足以切成 6 段')
+  }
 
   let firstResultId: string | null = null
   for (let index = 0; index < APLUS_SEGMENTS; index++) {
     const slice = master.extract(
       0,
-      index * APLUS_SEGMENT_HEIGHT,
-      APLUS_SEGMENT_WIDTH,
-      APLUS_SEGMENT_HEIGHT
+      index * segmentHeight,
+      master.width,
+      segmentHeight
     )
+    slice.resize({
+      width: APLUS_SEGMENT_WIDTH,
+      height: APLUS_SEGMENT_HEIGHT,
+      mode: 'bicubic'
+    })
     const sliceBytes = await encodeJpegWithinSizeLimit(slice, MAX_RESULT_IMAGE_BYTES)
     const saved = await saveImageBytesToStorage(
       sliceBytes,
@@ -1045,6 +1057,46 @@ async function persistAplusLongImage(
     }
     if (!firstResultId) firstResultId = inserted.id
   }
+
+  // 保存未分割的完整母图与预览缩略图，供产品详情和 A+ 任务页展示。
+  const masterBytes = await encodeJpegWithinSizeLimit(master, MAX_RESULT_IMAGE_BYTES)
+  const masterPath = `results/${taskId}/aplus-master.jpg`
+  const { error: masterUploadError } = await supabase.storage
+    .from('task-results')
+    .upload(masterPath, masterBytes, {
+      contentType: 'image/jpeg',
+      cacheControl: '31536000',
+      upsert: false
+    })
+  if (masterUploadError) {
+    console.error(`[A+ ${taskId}] 保存 A+ 母图失败:`, masterUploadError)
+  }
+
+  master.resize({ width: 360, fit: 'inside', mode: 'bicubic' })
+  const previewBytes = await master.encodeJPEG({
+    quality: 82,
+    subsampling: '4:2:0',
+    background: 0xffffffff,
+    gainMap: false
+  })
+  const previewPath = `results/${taskId}/aplus-master-preview.jpg`
+  const { error: previewUploadError } = await supabase.storage
+    .from('task-results')
+    .upload(previewPath, previewBytes, {
+      contentType: 'image/jpeg',
+      cacheControl: '31536000',
+      upsert: false
+    })
+  if (previewUploadError) {
+    console.error(`[A+ ${taskId}] 保存 A+ 母图预览失败:`, previewUploadError)
+  }
+
+  const { data: masterUrlData } = supabase.storage.from('task-results').getPublicUrl(masterPath)
+  const { data: previewUrlData } = supabase.storage.from('task-results').getPublicUrl(previewPath)
+  await supabase.from('tasks').update({
+    aplus_master_path: masterUploadError ? null : masterUrlData.publicUrl,
+    aplus_master_thumbnail_path: previewUploadError ? null : previewUrlData.publicUrl
+  }).eq('id', taskId)
 
   const amount = calculateGenerationCost(
     model,
