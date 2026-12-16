@@ -71,68 +71,35 @@ export async function reviewQuotaRequest(
 }
 
 export async function changeOwnPassword(
-  email: string,
+  _email: string,
   currentPassword: string,
   newPassword: string
 ): Promise<void> {
-  const supabase = requireSupabase()
-  const verify = await supabase.auth.signInWithPassword({
-    email,
-    password: currentPassword
+  const auth = requireSupabase().auth as unknown as {
+    getBetterAuthInstance(): {
+      changePassword(input: {
+        currentPassword: string
+        newPassword: string
+        revokeOtherSessions: boolean
+      }): Promise<{ error?: { message?: string } | null }>
+    }
+  }
+  const result = await auth.getBetterAuthInstance().changePassword({
+    currentPassword,
+    newPassword,
+    revokeOtherSessions: true
   })
-  if (verify.error) throw new Error('当前密码不正确')
-
-  const { error } = await supabase.auth.updateUser({ password: newPassword })
-  if (error) throw new Error(`修改密码失败：${error.message}`)
+  if (result.error) {
+    const message = result.error.message || ''
+    throw new Error(/password|密码/i.test(message) ? '当前密码不正确' : `修改密码失败：${message}`)
+  }
 }
 
 async function rpcAccount<T = unknown>(
   functionName: string,
   args: Record<string, unknown> = {}
 ): Promise<T> {
-  const { url, key, accessToken } = await requireAccountRpcContext()
-  const response = await fetch(`${url}/rest/v1/rpc/${functionName}`, {
-    method: 'POST',
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(args)
-  })
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as
-      | { message?: string; error_description?: string }
-      | null
-    throw new Error(
-      payload?.message ?? payload?.error_description ?? `账号接口请求失败（${response.status}）`
-    )
-  }
-  return (await response.json()) as T
-}
-
-async function requireAccountRpcContext(): Promise<{
-  url: string
-  key: string
-  accessToken: string
-}> {
-  const supabase = requireSupabase()
-  const url = import.meta.env.VITE_SUPABASE_URL as string
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string
-  const deadline = Date.now() + 2500
-  while (true) {
-    const { data, error } = await supabase.auth.getSession()
-    const accessToken = data.session?.access_token
-    if (!error && accessToken) {
-      return {
-        url,
-        key,
-        accessToken
-      }
-    }
-    if (Date.now() >= deadline) {
-      throw new Error('登录状态已失效，请重新登录')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
+  const { data, error } = await requireSupabase().rpc(functionName, args)
+  if (error) throw new Error(error.message || '账号接口请求失败')
+  return data as T
 }

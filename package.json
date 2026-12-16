@@ -1,7 +1,7 @@
 {
   "name": "aipic-studio",
   "private": true,
-  "version": "0.1.230",
+  "version": "0.2.0",
   "type": "module",
   "description": "AI 卖点图工场：豆包 AI 亚马逊卖点图生成工具（内部系统）",
   "scripts": {
@@ -12,14 +12,22 @@
     "test:unit": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@element-plus/icons-vue": "^2.3.2",
-    "@supabase/supabase-js": "^2.119.1",
+    "@neon/config": "^1.16.0",
+    "@neon/env": "^2.1.27",
+    "@neon/functions": "^0.11.0",
+    "@neon/neon-js": "^0.10.3",
     "@vueuse/core": "^15.0.0",
     "@vxe-ui/core": "^4.5.9",
     "dayjs": "^1.11.23",
     "element-plus": "^2.14.8",
+    "files-sdk": "^3.2.2",
+    "hono": "^4.13.27",
     "imagescript": "^4.0.0",
     "jszip": "^3.10.2",
+    "pg": "^8.23.1",
     "pinia": "^4.1.0",
     "pinia-plugin-persistedstate": "^4.7.1",
     "vue": "^3.5.45",
@@ -30,7 +38,9 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "@vitejs/plugin-vue": "^6.0.11",
+    "https-proxy-agent": "^9.1.0",
     "sass": "^1.108.2",
     "typescript": "^6.0.3",
     "unplugin-auto-import": "^21.1.0",

@@ -7,3 +7,4 @@ work/
 outputs/
 supabase/.temp/
 .DS_Store
+.neon

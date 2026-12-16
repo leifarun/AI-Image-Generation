@@ -51,46 +51,139 @@ export async function fetchStaff(): Promise<StaffRow[]> {
   return (data ?? []) as StaffRow[]
 }
 
-async function invokeStaffAction<T>(body: Record<string, unknown>): Promise<T> {
-  const supabase = requireSupabase()
-  const { data, error } = await supabase.functions.invoke('manage-staff', { body })
+interface AdminResult<T = unknown> {
+  data?: T
+  error?: { message?: string } | null
+}
 
-  if (error) {
-    let message = error.message
-    const context = (error as Error & { context?: Response }).context
-    if (context) {
-      try {
-        const payload = (await context.json()) as { error?: string }
-        message = payload.error || message
-      } catch {
-        // 保留 FunctionsHttpError 的原始提示
-      }
-    }
-    throw new Error(message)
-  }
+interface NeonAdminAuth {
+  createUser(input: {
+    email: string
+    password: string
+    name: string
+    role?: 'user' | 'admin'
+  }): Promise<AdminResult<{ user?: { id: string } }>>
+  removeUser(input: { userId: string }): Promise<AdminResult>
+  updateUser(input: { userId: string; data?: Record<string, unknown> }): Promise<AdminResult>
+  setUserPassword(input: { userId: string; newPassword: string }): Promise<AdminResult>
+  setRole(input: { userId: string; role: 'user' | 'admin' }): Promise<AdminResult>
+  banUser(input: { userId: string }): Promise<AdminResult>
+  unbanUser(input: { userId: string }): Promise<AdminResult>
+}
 
-  if (!data || data.ok === false) {
-    throw new Error(data?.error || '员工账号操作失败')
+function adminAuth(): NeonAdminAuth {
+  const auth = requireSupabase().auth as unknown as {
+    getBetterAuthInstance(): { admin: NeonAdminAuth }
   }
-  return data as T
+  return auth.getBetterAuthInstance().admin
+}
+
+function unwrap<T>(result: AdminResult<T>, fallback: string): T | undefined {
+  if (result.error) throw new Error(result.error.message || fallback)
+  return result.data
+}
+
+function roleFor(position: StaffPosition): StaffRole {
+  return position === 'super_admin' ? 'admin' : 'operator'
 }
 
 export async function createStaff(input: CreateStaffInput): Promise<{ userId: string }> {
-  return invokeStaffAction({
-    action: 'create',
-    ...input,
-    role: input.position === 'super_admin' ? 'admin' : 'operator'
+  const supabase = requireSupabase()
+  const internalEmail = `login-${crypto.randomUUID()}@aipic.local`
+  const created = unwrap(
+    await adminAuth().createUser({
+      email: internalEmail,
+      password: input.password,
+      name: input.name,
+      role: input.position === 'super_admin' ? 'admin' : 'user'
+    }),
+    '创建登录账号失败'
+  )
+  const authUserId = created?.user?.id
+  if (!authUserId) throw new Error('创建登录账号失败：未返回用户 ID')
+
+  const { error } = await supabase.from('profiles').insert({
+    id: authUserId,
+    auth_user_id: authUserId,
+    auth_email: internalEmail,
+    name: input.name,
+    login_id: input.loginId,
+    role: roleFor(input.position),
+    job_position: input.position,
+    department: input.department,
+    work_group: input.workGroup,
+    status: 'active'
   })
+  if (error) {
+    await adminAuth().removeUser({ userId: authUserId }).catch(() => undefined)
+    throw new Error(
+      /duplicate|unique/i.test(error.message) ? '登录 ID 已被使用' : `创建员工资料失败：${error.message}`
+    )
+  }
+  return { userId: authUserId }
 }
 
 export async function updateStaff(input: UpdateStaffInput): Promise<{ userId: string }> {
-  return invokeStaffAction({
-    action: 'update',
-    ...input,
-    role: input.position === 'super_admin' ? 'admin' : 'operator'
-  })
+  const supabase = requireSupabase()
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('auth_user_id')
+    .eq('id', input.userId)
+    .single()
+  if (profileError || !profile) throw new Error('员工账号不存在')
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      name: input.name,
+      login_id: input.loginId,
+      role: roleFor(input.position),
+      job_position: input.position,
+      department: input.department,
+      work_group: input.workGroup,
+      status: input.status
+    })
+    .eq('id', input.userId)
+  if (error) {
+    throw new Error(
+      /duplicate|unique/i.test(error.message) ? '登录 ID 已被使用' : `更新员工资料失败：${error.message}`
+    )
+  }
+
+  const authUserId = (profile as { auth_user_id?: string | null }).auth_user_id
+  if (authUserId) {
+    unwrap(
+      await adminAuth().updateUser({ userId: authUserId, data: { name: input.name } }),
+      '同步员工姓名失败'
+    )
+    const result = input.status === 'active'
+      ? await adminAuth().unbanUser({ userId: authUserId })
+      : await adminAuth().banUser({ userId: authUserId })
+    unwrap(result, '同步登录账号状态失败')
+    unwrap(
+      await adminAuth().setRole({
+        userId: authUserId,
+        role: input.position === 'super_admin' ? 'admin' : 'user'
+      }),
+      '同步管理员权限失败'
+    )
+  }
+  return { userId: input.userId }
 }
 
 export async function resetStaffPassword(userId: string, password: string): Promise<{ userId: string }> {
-  return invokeStaffAction({ action: 'reset_password', userId, password })
+  const supabase = requireSupabase()
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('auth_user_id')
+    .eq('id', userId)
+    .single()
+  if (error || !profile) throw new Error('员工账号不存在')
+  const authUserId = (profile as { auth_user_id?: string | null }).auth_user_id
+  if (!authUserId) throw new Error('该员工尚未激活 Neon 登录账号')
+  unwrap(
+    await adminAuth().setUserPassword({ userId: authUserId, newPassword: password }),
+    '重置密码失败'
+  )
+  return { userId }
 }

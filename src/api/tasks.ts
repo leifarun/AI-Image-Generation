@@ -5,6 +5,7 @@ import {
 } from '@/api/settings'
 import { ExpiringUrlCache } from '@/utils/expiringUrlCache'
 import { getResultThumbnailPath } from '@/utils/taskImage'
+import { signNeonStorageUrls, uploadNeonObject, wakeNeonWorker } from '@/api/neonBackend'
 
 export type AssetType = 'image' | 'aplus' | 'video'
 
@@ -416,7 +417,7 @@ export async function updateTaskSubtemplateIds(
     p_subtemplate_ids: subtemplateIds
   })
   if (error) throw new Error(error.message)
-  void supabase.functions.invoke('process-task').catch(() => {
+  void wakeNeonWorker().catch(() => {
     // 触发失败不影响任务状态（cron 也会兜底）
   })
 }
@@ -426,7 +427,7 @@ export async function retryTask(id: string): Promise<void> {
   const supabase = requireSupabase()
   const { error } = await supabase.rpc('retry_task', { p_task_id: id })
   if (error) throw new Error(error.message)
-  void supabase.functions.invoke('process-task').catch(() => {
+  void wakeNeonWorker().catch(() => {
     // 触发失败不影响任务状态（cron 也会兜底）
   })
 }
@@ -439,7 +440,7 @@ export async function retryTaskImage(id: string, subtemplateId: string): Promise
     p_subtemplate_id: subtemplateId
   })
   if (error) throw new Error(error.message)
-  void supabase.functions.invoke('process-task').catch(() => {
+  void wakeNeonWorker().catch(() => {
     // 触发失败不影响任务状态（cron 也会兜底）
   })
 }
@@ -455,12 +456,14 @@ export async function retryTaskImages(
     p_subtemplate_ids: subtemplateIds
   })
   if (error) throw new Error(error.message)
-  void supabase.functions.invoke('process-task').catch(() => {
+  void wakeNeonWorker().catch(() => {
     // 触发失败不影响任务状态（cron 也会兜底）
   })
 }
 
 function extractResultPath(stored: string): string | null {
+  const neonMarker = 'neon://task-results/'
+  if (stored.startsWith(neonMarker)) return stored.slice(neonMarker.length)
   const marker = '/object/public/task-results/'
   if (stored.includes(marker)) return stored.slice(stored.indexOf(marker) + marker.length)
   if (stored.startsWith('results/')) return stored
@@ -487,7 +490,7 @@ export function triggerTaskProcessor(force = false): boolean {
   const now = Date.now()
   if (!force && now - lastProcessorWakeAt < PROCESSOR_WAKE_INTERVAL_MS) return false
   lastProcessorWakeAt = now
-  void requireSupabase().functions.invoke('process-task').catch(() => {
+  void wakeNeonWorker().catch(() => {
     // 触发失败不影响当前页面；后台兜底任务仍会继续处理。
   })
   return true
@@ -517,33 +520,17 @@ export async function resolveTaskResultUrls(imagePaths: string[]): Promise<strin
 
   if (needed.length) {
     const paths = needed.map((item) => item.path)
-    const { data, error } = await supabase.storage.from('task-results').createSignedUrls(paths, 3600)
-    if (!error && data) {
-      const byPath = new Map<string, string>()
-      for (const item of data) {
-        if (item.path && item.signedUrl) byPath.set(item.path, item.signedUrl)
-      }
-      needed.forEach(({ index, path }) => {
-        const signed = byPath.get(path)
-        if (signed) {
-          resolved[index] = signed
-          signedUrlCache.set(path, signed, now + SIGNED_URL_TTL_MS)
-        }
-      })
-    }
-    // 批量失败时逐张兜底
-    const missing = needed.filter(({ index }) => resolved[index] === null)
-    if (missing.length) {
-      await Promise.all(
-        missing.map(async ({ index, path }) => {
-          const { data: one } = await supabase.storage.from('task-results').createSignedUrl(path, 3600)
-          if (one?.signedUrl) {
-            resolved[index] = one.signedUrl
-            signedUrlCache.set(path, one.signedUrl, now + SIGNED_URL_TTL_MS)
-          }
-        })
-      )
-    }
+    const signedUrls = await signNeonStorageUrls('task-results', paths, 3600).catch((error) => {
+      // eslint-disable-next-line no-console
+      console.error('[结果图签名失败]', error)
+      return []
+    })
+    needed.forEach(({ index, path }, neededIndex) => {
+      const signed = signedUrls[neededIndex]
+      if (!signed) return
+      resolved[index] = signed
+      signedUrlCache.set(path, signed, now + SIGNED_URL_TTL_MS)
+    })
   }
 
   return imagePaths.map((stored, index) => resolved[index] ?? stored)
@@ -558,15 +545,8 @@ export async function uploadReferenceImage(file: File): Promise<string> {
 
   const safeName = file.name.replace(/[^\w.\-]+/g, '_')
   const path = `${userId}/${Date.now()}-${safeName}`
-  const { error } = await supabase.storage.from('task-references').upload(path, file, {
-    contentType: file.type || 'application/octet-stream',
-    upsert: false
-  })
-  if (error) throw new Error(`上传图片失败：${error.message}`)
-
-  const { data, error: signError } = await supabase.storage
-    .from('task-references')
-    .createSignedUrl(path, 60 * 60 * 24 * 7)
-  if (signError || !data?.signedUrl) throw new Error('生成图片地址失败')
-  return data.signedUrl
+  await uploadNeonObject('task-references', path, file, file.type || 'application/octet-stream')
+  const [signedUrl] = await signNeonStorageUrls('task-references', [path], 60 * 60 * 24 * 7)
+  if (!signedUrl) throw new Error('生成图片地址失败')
+  return signedUrl
 }

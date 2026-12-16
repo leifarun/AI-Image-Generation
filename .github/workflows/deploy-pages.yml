@@ -28,11 +28,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-
       - name: Install dependencies
         run: npm ci
 
@@ -42,8 +37,12 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-      - name: Typecheck Edge Functions
-        run: deno check supabase/functions/process-task/index.ts supabase/functions/manage-staff/index.ts
+      - name: Typecheck Neon Functions
+        run: >-
+          npx --no-install tsc --ignoreConfig --noEmit
+          --module esnext --moduleResolution bundler --target es2022
+          --skipLibCheck --allowSyntheticDefaultImports
+          neon/functions/api.ts neon/functions/worker.ts
 
       - name: Build
         run: npm run build

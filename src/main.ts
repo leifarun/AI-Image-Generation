@@ -46,7 +46,7 @@ router.afterEach((to) => {
 const userStore = useUserStore()
 if (isSupabaseConfigured && supabase) {
   await userStore.restoreSession()
-  supabase.auth.onAuthStateChange((event, session) => {
+  supabase.auth.onAuthStateChange((event: string, session: { user: { id: string; email?: string | null } | null } | null) => {
     if (event === 'SIGNED_OUT') {
       if (userStore.wasAuthenticatedRecently()) return
       // 快速切换账号时，旧会话的退出事件可能晚于新登录事件到达。

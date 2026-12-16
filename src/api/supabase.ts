@@ -1,24 +1,30 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createClient } from '@neon/neon-js/supabase'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+const databaseUrl = import.meta.env.VITE_NEON_DATABASE_URL as string | undefined
 
-/** 前端只允许持有公开键（Publishable Key）；任何 Secret 一律放服务端 */
-export const isSupabaseConfigured = Boolean(url && key)
+/**
+ * Neon 数据库 HTTPS 地址不包含密码或连接串参数，可安全用于浏览器。
+ * 鉴权使用 Neon Managed Better Auth，Data API 使用短期 JWT。
+ */
+export const isNeonConfigured = Boolean(databaseUrl)
 
-export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(url as string, key as string, {
+export const neonClient: ReturnType<typeof createClient> | null = isNeonConfigured
+  ? createClient(databaseUrl as string, {
       auth: {
-        // 登录会话按浏览器标签页隔离，避免其他旧标签页的退出事件清除新登录会话。
-        // 当前应用内的多页签仍共用同一个浏览器标签页会话。
-        storage: window.sessionStorage
+        // 登录前需要用匿名 JWT 调用登录 ID → 内部邮箱的安全 RPC。
+        allowAnonymous: true
       }
     })
   : null
 
-export function requireSupabase(): SupabaseClient {
-  if (!supabase) {
-    throw new Error('Supabase 未配置：请在 .env 填写 VITE_SUPABASE_URL 和 VITE_SUPABASE_ANON_KEY')
+export function requireNeon() {
+  if (!neonClient) {
+    throw new Error('Neon 未配置：请在环境文件填写 VITE_NEON_DATABASE_URL')
   }
-  return supabase
+  return neonClient
 }
+
+// 兼容现有调用点，后续可逐步改为 Neon 命名。
+export const isSupabaseConfigured = isNeonConfigured
+export const supabase = neonClient
+export const requireSupabase = requireNeon

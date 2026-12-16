@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { isSupabaseConfigured, requireSupabase } from '@/api/supabase'
 import type { StaffPosition } from '@/constants/account'
-import type { User } from '@supabase/supabase-js'
 import { clearSessionTopTabs } from '@/utils/topTabs'
 
 export type Role = 'admin' | 'operator'
@@ -15,6 +14,11 @@ export interface SessionUser {
   position: StaffPosition
   department: string | null
   work_group: string | null
+}
+
+interface AuthUser {
+  id: string
+  email?: string | null
 }
 
 interface ProfileRow {
@@ -41,13 +45,13 @@ export const useUserStore = defineStore(
     const name = computed(() => user.value?.name ?? '')
 
     /** 从 profiles 表读取员工资料；校验状态与建档 */
-    async function fetchProfile(authUser: User): Promise<SessionUser> {
+    async function fetchProfile(authUser: AuthUser): Promise<SessionUser> {
       const supabase = requireSupabase()
       const { data, error } = await supabase
         .from('profiles')
         .select('id, name, role, job_position, department, work_group, status')
-        .eq('id', authUser.id)
-        .single<ProfileRow>()
+        .eq('auth_user_id', authUser.id)
+        .single()
 
       if (error || !data) {
         if (error) {
@@ -56,22 +60,23 @@ export const useUserStore = defineStore(
         await supabase.auth.signOut({ scope: 'local' })
         throw new Error('账号尚未建档，请联系管理员在后台创建账号')
       }
-      if (data.status === 'disabled') {
+      const profile = data as ProfileRow
+      if (profile.status === 'disabled') {
         await supabase.auth.signOut({ scope: 'local' })
         throw new Error('账号已被停用，请联系管理员')
       }
       return {
-        id: data.id,
+        id: profile.id,
         email: authUser.email ?? '',
-        name: data.name || authUser.email?.split('@')[0] || '',
-        role: data.role,
-        position: data.job_position,
-        department: data.department,
-        work_group: data.work_group
+        name: profile.name || authUser.email?.split('@')[0] || '',
+        role: profile.role,
+        position: profile.job_position,
+        department: profile.department,
+        work_group: profile.work_group
       }
     }
 
-    async function syncProfile(authUser: User): Promise<SessionUser> {
+    async function syncProfile(authUser: AuthUser): Promise<SessionUser> {
       const version = ++authSyncVersion
       const profile = await fetchProfile(authUser)
       if (version === authSyncVersion) {
@@ -159,7 +164,7 @@ export const useUserStore = defineStore(
     }
 
     /** 订阅认证状态变化（登录/登出/Token 刷新） */
-    function applySession(session: { user: User | null } | null): void {
+    function applySession(session: { user: AuthUser | null } | null): void {
       if (session?.user) {
         void syncProfile(session.user)
           .then(() => undefined)

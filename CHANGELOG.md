@@ -6,6 +6,31 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### 后端迁移
+
+- 网站运行时从 Supabase 完整迁移到 Neon：PostgreSQL、Managed Better Auth、Data API、Object Storage、Functions 和函数定时触发器。
+- 前端改用 `@neon/neon-js`，移除 `@supabase/supabase-js` 依赖与全部 Supabase 运行时地址。
+- 10 个员工资料与 Neon Auth 账号完成映射；管理员账号管理、重置密码和账号中心改密迁移到 Neon Auth。
+- 数据库 RLS 与 30 个函数迁移到 Neon `auth.uid()` 体系，后台任务使用独立的受限服务账号策略。
+- 95 个 Storage 对象（约 21.1 MB）迁入 Neon 私有桶，结果图、缩略图和参考图引用改为 `neon://` 稳定对象路径。
+- 后端 API、任务队列、图片上传/签名下载和每 2 分钟兜底调度整合到 Neon Function `api`。
+- 新增最小真实出图冒烟任务，验证 Auth、Data API、队列、4SAPI、Neon Object Storage 和结果回写全链路成功。
+- GitHub Actions 改为检查 Neon Functions，不再检查旧 Supabase Edge Functions。
+
+### 数据库
+
+- 新增 `docs/neon/0001_cutover.sql`，包含 Neon Auth 员工映射、管理员/后台任务 RLS、Data API 授权和 Supabase Auth 依赖改写。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run test:unit` 通过。
+- Neon Functions TypeScript 检查通过。
+- `npm run build` 通过。
+- Neon 后端真实出图成功，结果图与缩略图均写入 Neon 私有对象存储。
+
 ## [0.1.230] - 2026-12-16
 
 ### 用量优化
