@@ -3,6 +3,8 @@ import {
   fetchDefaultImageModel,
   fetchMaxCompetitorImages
 } from '@/api/settings'
+import { ExpiringUrlCache } from '@/utils/expiringUrlCache'
+import { getResultThumbnailPath } from '@/utils/taskImage'
 
 export type AssetType = 'image' | 'aplus' | 'video'
 
@@ -92,7 +94,7 @@ export async function fetchTaskResultImages(
     if (!row.image_path) continue
     ;(grouped[row.task_id] ??= []).push({
       ...row,
-      image_path: row.thumbnail_path || row.image_path
+      image_path: getResultThumbnailPath(row) || ''
     })
   }
   return grouped
@@ -248,9 +250,7 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
 
   // 提交后立即触发一次任务处理器（让任务尽快进入队列处理）
   if (imageRequested) {
-    void supabase.functions.invoke('process-task').catch(() => {
-      // 触发失败不影响任务创建（cron 定时任务也会兜底处理）
-    })
+    triggerTaskProcessor(true)
   }
 
   return data.id
@@ -467,26 +467,44 @@ function extractResultPath(stored: string): string | null {
   return null
 }
 
-const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
 const SIGNED_URL_TTL_MS = 55 * 60 * 1000
+const signedUrlCache = new ExpiringUrlCache('aipic-studio:result-urls:v1')
+const PROCESSOR_WAKE_INTERVAL_MS = 30 * 1000
+let lastProcessorWakeAt = 0
+
+async function activateSignedUrlCache(supabase: ReturnType<typeof requireSupabase>): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  const scope = data.session?.user.id ?? 'anonymous'
+  const storage = typeof window !== 'undefined' ? window.sessionStorage : null
+  signedUrlCache.activate(scope, storage)
+}
+
+/**
+ * 任务处理中页面的轻量唤醒。后台兜底 Cron 已降为每 2 分钟，
+ * 页面存在待处理图片时最多每 30 秒补触发一次，任务结束后自动停止。
+ */
+export function triggerTaskProcessor(force = false): boolean {
+  const now = Date.now()
+  if (!force && now - lastProcessorWakeAt < PROCESSOR_WAKE_INTERVAL_MS) return false
+  lastProcessorWakeAt = now
+  void requireSupabase().functions.invoke('process-task').catch(() => {
+    // 触发失败不影响当前页面；后台兜底任务仍会继续处理。
+  })
+  return true
+}
 
 /** 结果图存在私有桶，批量生成临时签名地址（减少请求次数） */
 export async function resolveTaskResultUrls(imagePaths: string[]): Promise<string[]> {
   if (!imagePaths.length) return []
   const supabase = requireSupabase()
+  await activateSignedUrlCache(supabase)
   const now = Date.now()
-  imagePaths.forEach((stored) => {
-    const path = extractResultPath(stored)
-    if (!path) return
-    const cached = signedUrlCache.get(path)
-    if (cached && cached.expiresAt <= now) signedUrlCache.delete(path)
-  })
   const resolved: Array<string | null> = imagePaths.map((stored) => {
     if (stored.includes('/object/sign/')) return stored
     if (stored.startsWith('http') && !stored.includes('/object/public/task-results/')) return stored
     const path = extractResultPath(stored)
     const cached = path ? signedUrlCache.get(path) : null
-    if (cached && cached.expiresAt > now) return cached.url
+    if (cached) return cached
     return null
   })
 
@@ -509,10 +527,7 @@ export async function resolveTaskResultUrls(imagePaths: string[]): Promise<strin
         const signed = byPath.get(path)
         if (signed) {
           resolved[index] = signed
-          signedUrlCache.set(path, {
-            url: signed,
-            expiresAt: now + SIGNED_URL_TTL_MS
-          })
+          signedUrlCache.set(path, signed, now + SIGNED_URL_TTL_MS)
         }
       })
     }
@@ -524,10 +539,7 @@ export async function resolveTaskResultUrls(imagePaths: string[]): Promise<strin
           const { data: one } = await supabase.storage.from('task-results').createSignedUrl(path, 3600)
           if (one?.signedUrl) {
             resolved[index] = one.signedUrl
-            signedUrlCache.set(path, {
-              url: one.signedUrl,
-              expiresAt: now + SIGNED_URL_TTL_MS
-            })
+            signedUrlCache.set(path, one.signedUrl, now + SIGNED_URL_TTL_MS)
           }
         })
       )

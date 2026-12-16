@@ -17,6 +17,7 @@ import {
   updateTaskSubtemplateIds,
   uploadReferenceImage,
   resolveTaskResultUrls,
+  triggerTaskProcessor,
   checkMskuExists,
   type AssetType
 } from '@/api/tasks'
@@ -43,6 +44,7 @@ import {
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { assemblePrompt } from '@/utils/prompt'
 import { productOverallStatus, productProgress, projectStatus } from '@/utils/projectStatus'
+import { getResultOriginalPath, getResultThumbnailPath } from '@/utils/taskImage'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
 import {
   IMAGE_MODEL_PRICES,
@@ -59,6 +61,7 @@ import {
 interface DetailResult {
   id: string
   image_path: string | null
+  thumbnail_path?: string | null
   model: string | null
   reference_count: number
   subtemplate_id: string | null
@@ -83,7 +86,8 @@ interface PreviewEntry {
   id: string
   name: string
   index: number
-  url: string
+  url?: string
+  originalPath: string
 }
 
 const route = useRoute()
@@ -146,6 +150,10 @@ function updateStickyOffsets() {
 const templates = ref<SopTemplateRow[]>([])
 const detail = ref<Awaited<ReturnType<typeof fetchTaskDetail>> | null>(null)
 const resultUrls = ref<Record<string, string>>({})
+const previewViewerVisible = ref(false)
+const previewViewerUrls = ref<string[]>([])
+const previewViewerIndex = ref(0)
+const previewOpening = ref(false)
 const referenceImageLimit = ref(MAX_REFERENCE_IMAGES)
 const maxCompetitorImages = ref(9)
 const outputWidth = ref(1600)
@@ -369,14 +377,19 @@ const previewEntries = computed<PreviewEntry[]>(() => {
   const entries: PreviewEntry[] = []
   subtemplateRows.value.forEach((row, index) => {
     const result = resultFor(row, index)
-    if (!result || result.status === 'failed' || !result.image_path) return
-    const url = resultUrls.value[result.id]
-    if (!url) return
-    entries.push({ id: result.id, name: row.name, index, url })
+    if (!result || result.status === 'failed') return
+    const originalPath = getResultOriginalPath(result)
+    if (!originalPath) return
+    entries.push({
+      id: result.id,
+      name: row.name,
+      index,
+      url: resultUrls.value[result.id],
+      originalPath
+    })
   })
   return entries
 })
-const previewUrls = computed(() => previewEntries.value.map((item) => item.url))
 const overallProjectStatus = computed(() =>
   detail.value ? productOverallStatus(detail.value) : ''
 )
@@ -597,10 +610,10 @@ function populateProductForm(taskDetail: NonNullable<typeof detail.value>) {
 
 async function resolveDetailResultUrls(taskDetail: NonNullable<typeof detail.value>) {
   const succeededResults = (taskDetail.results ?? []).filter(
-    (item) => item.status !== 'failed' && Boolean(item.image_path)
+    (item) => item.status !== 'failed' && Boolean(getResultThumbnailPath(item))
   )
   const urls = await resolveTaskResultUrls(
-    succeededResults.map((item) => item.image_path as string)
+    succeededResults.map((item) => getResultThumbnailPath(item) as string)
   )
   resultUrls.value = {}
   succeededResults.forEach((result, index) => {
@@ -622,6 +635,7 @@ async function initializeDetail() {
   }
   supportedMarketplaces.value = list
   populateDetailFields(taskDetail)
+  if (hasPendingSubtemplate.value) triggerTaskProcessor()
   await resolveDetailResultUrls(taskDetail)
   scheduleTaskPoll()
 }
@@ -658,6 +672,7 @@ async function refreshDetailSilently() {
     const taskDetail = await fetchTaskDetail(taskId.value)
     detail.value = taskDetail
     if (!preserveProductEdits) populateProductForm(taskDetail)
+    if (hasPendingSubtemplate.value) triggerTaskProcessor()
     await resolveDetailResultUrls(taskDetail)
   } catch {
     // 静默刷新失败时不打断当前编辑，下一轮继续尝试。
@@ -706,22 +721,6 @@ const overviewItems = computed<OverviewItem[]>(() =>
     return { row, index, result, url }
   })
 )
-
-const overviewPreviewUrls = computed(() =>
-  overviewItems.value
-    .map((item) => item.url)
-    .filter((url): url is string => Boolean(url))
-)
-
-function overviewInitialIndex(item: OverviewItem): number {
-  if (!item.url) return 0
-  return Math.max(0, overviewPreviewUrls.value.indexOf(item.url))
-}
-
-function resultPreviewIndex(resultId: string | undefined): number {
-  if (!resultId) return 0
-  return Math.max(0, previewEntries.value.findIndex((item) => item.id === resultId))
-}
 
 function firstMissingIndex(): number {
   return subtemplateRows.value.findIndex((row, index) => !resultFor(row, index))
@@ -786,11 +785,41 @@ function safeFileName(name: string, index: number): string {
   return `${String(index + 1).padStart(2, '0')}-${cleaned}`
 }
 
+async function openResultPreview(resultId: string | undefined) {
+  if (!resultId || previewOpening.value) return
+  const entries = previewEntries.value
+  const initialIndex = entries.findIndex((entry) => entry.id === resultId)
+  if (initialIndex < 0) return
+  previewOpening.value = true
+  try {
+    const urls = await resolveTaskResultUrls(entries.map((entry) => entry.originalPath))
+    previewViewerUrls.value = urls
+    previewViewerIndex.value = initialIndex
+    previewViewerVisible.value = true
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '原图加载失败')
+  } finally {
+    previewOpening.value = false
+  }
+}
+
+async function originalResultUrl(result: DetailResult): Promise<string | null> {
+  const originalPath = getResultOriginalPath(result)
+  if (!originalPath) return null
+  const [url] = await resolveTaskResultUrls([originalPath])
+  return url || null
+}
+
 async function downloadSingle(row: unknown, index: number) {
   const current = row as SubtemplateRow
   const result = resultFor(row, index)
   if (!result) return
-  const url = resultUrls.value[result.id]
+  let url: string | null = null
+  try {
+    url = await originalResultUrl(result)
+  } catch {
+    url = null
+  }
   if (!url) {
     ElMessage.warning('图片地址尚未就绪')
     return
@@ -815,9 +844,14 @@ async function downloadBatch() {
   downloadingZip.value = true
   try {
     const zip = new JSZip()
+    const originalUrls = await resolveTaskResultUrls(
+      entries.map((entry) => entry.originalPath)
+    )
     const files = await Promise.all(
-      entries.map(async (entry) => {
-        const resp = await fetch(entry.url)
+      entries.map(async (entry, entryIndex) => {
+        const originalUrl = originalUrls[entryIndex]
+        if (!originalUrl) throw new Error(`第 ${entry.index + 1} 张图片地址尚未就绪`)
+        const resp = await fetch(originalUrl)
         if (!resp.ok) throw new Error(`第 ${entry.index + 1} 张图片下载失败`)
         return { entry, blob: await resp.blob() }
       })
@@ -1722,10 +1756,7 @@ onBeforeUnmount(() => {
           <el-image
             v-if="item.url"
             :src="item.url"
-            :preview-src-list="overviewPreviewUrls"
-            :initial-index="overviewInitialIndex(item)"
-            :z-index="4000"
-            preview-teleported
+            @click="openResultPreview(item.result?.id)"
             fit="cover"
             class="image-overview-thumb"
           />
@@ -1773,7 +1804,7 @@ onBeforeUnmount(() => {
               size="small"
               :icon="Download"
               :loading="downloadingZip"
-              :disabled="!previewUrls.length"
+              :disabled="!previewEntries.length"
               @click="downloadBatch"
             >
               批量下载
@@ -1799,10 +1830,7 @@ onBeforeUnmount(() => {
             <el-image
               v-if="!isCreate && !isInactiveRow(row) && resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
               :src="resultUrls[resultFor(row, $index)!.id]"
-              :preview-src-list="previewUrls"
-              :initial-index="resultPreviewIndex(resultFor(row, $index)!.id)"
-              :z-index="4000"
-              preview-teleported
+              @click="openResultPreview(resultFor(row, $index)!.id)"
               fit="cover"
               class="result-thumb"
             />
@@ -2039,7 +2067,7 @@ onBeforeUnmount(() => {
           <template #default="{ row, $index }">
             <template v-if="isCreate || isInactiveRow(row)">—</template>
             <el-button
-              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && resultUrls[resultFor(row, $index)!.id]"
+              v-else-if="resultFor(row, $index) && resultFor(row, $index)!.status !== 'failed' && getResultOriginalPath(resultFor(row, $index))"
               link
               type="primary"
               size="small"
@@ -2081,6 +2109,15 @@ onBeforeUnmount(() => {
       <div class="placeholder-label">视频专用字段</div>
       <el-empty description="视频生成能力待开发" :image-size="64" />
     </el-card>
+
+    <el-image-viewer
+      v-if="previewViewerVisible"
+      :url-list="previewViewerUrls"
+      :initial-index="previewViewerIndex"
+      :z-index="4000"
+      teleported
+      @close="previewViewerVisible = false"
+    />
 
     <AssembledPromptDialog
       v-if="detail && isAdmin"

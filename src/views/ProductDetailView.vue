@@ -9,6 +9,7 @@ import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatMoney } from '@/constants/pricing'
 import { formatDate } from '@/utils/datetime'
+import { getResultOriginalPath, getResultThumbnailPath } from '@/utils/taskImage'
 import {
   productOverallStatus,
   productProgress,
@@ -22,6 +23,9 @@ const router = useRouter()
 const detail = ref<ProductDetail | null>(null)
 const loading = ref(false)
 const imageUrls = ref<Record<string, string>>({})
+const previewVisible = ref(false)
+const previewUrls = ref<string[]>([])
+const previewInitialIndex = ref(0)
 const templates = ref<SopTemplateRow[]>([])
 const productPanelOpen = ref(false)
 
@@ -61,11 +65,14 @@ const imageOverviewItems = computed(() => {
       (imageResults.value[index] && !imageResults.value[index].subtemplate_id
         ? imageResults.value[index]
         : undefined)
-    const path = result?.status === 'succeeded' ? result.image_path : null
+    const thumbnailPath =
+      result?.status === 'succeeded' ? getResultThumbnailPath(result) : null
     return {
       key: row.id ?? `__image_${index + 1}`,
       name: row.name,
-      url: path ? imageUrls.value[path] ?? path : ''
+      url: result && thumbnailPath ? imageUrls.value[result.id] ?? '' : '',
+      originalPath:
+        result?.status === 'succeeded' ? getResultOriginalPath(result) ?? '' : ''
     }
   })
 })
@@ -114,11 +121,15 @@ async function loadDetail() {
     ])
     detail.value = result
     templates.value = activeTemplates
-    const paths = (result.results ?? [])
-      .filter((item) => item.status === 'succeeded' && item.image_path)
-      .map((item) => item.image_path as string)
-    const urls = await resolveTaskResultUrls(paths)
-    imageUrls.value = Object.fromEntries(paths.map((path, index) => [path, urls[index] ?? path]))
+    const withThumbnail = (result.results ?? []).filter(
+      (item) => item.status === 'succeeded' && Boolean(getResultThumbnailPath(item))
+    )
+    const urls = await resolveTaskResultUrls(
+      withThumbnail.map((item) => getResultThumbnailPath(item) as string)
+    )
+    imageUrls.value = Object.fromEntries(
+      withThumbnail.map((item, index) => [item.id, urls[index] ?? ''])
+    )
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '产品详情加载失败')
   } finally {
@@ -153,8 +164,19 @@ async function deleteProduct() {
   }
 }
 
-function previewIndex(item: (typeof imageOverviewItems.value)[number]): number {
-  return item.url ? Math.max(0, imageOverviewUrls.value.indexOf(item.url)) : 0
+async function openImagePreview(itemIndex: number) {
+  const entries = imageOverviewItems.value
+    .map((item, index) => ({ ...item, itemIndex: index }))
+    .filter((item) => Boolean(item.originalPath))
+  const initialIndex = entries.findIndex((item) => item.itemIndex === itemIndex)
+  if (initialIndex < 0) return
+  try {
+    previewUrls.value = await resolveTaskResultUrls(entries.map((item) => item.originalPath))
+    previewInitialIndex.value = initialIndex
+    previewVisible.value = true
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '原图加载失败')
+  }
 }
 
 function openGeneration(type: AssetType) {
@@ -320,14 +342,11 @@ onMounted(loadDetail)
 
         <template v-if="section.type === 'image' && imageOverviewItems.length">
           <div class="image-overview-grid">
-            <div v-for="item in imageOverviewItems" :key="item.key" class="image-overview-item">
+            <div v-for="(item, itemIndex) in imageOverviewItems" :key="item.key" class="image-overview-item">
               <el-image
                 v-if="item.url"
                 :src="item.url"
-                :preview-src-list="imageOverviewUrls"
-                :initial-index="previewIndex(item)"
-                :z-index="4000"
-                preview-teleported
+                @click="openImagePreview(itemIndex)"
                 fit="cover"
                 class="image-overview-thumb"
               />
@@ -351,6 +370,15 @@ onMounted(loadDetail)
         />
       </el-card>
     </template>
+
+    <el-image-viewer
+      v-if="previewVisible"
+      :url-list="previewUrls"
+      :initial-index="previewInitialIndex"
+      :z-index="4000"
+      teleported
+      @close="previewVisible = false"
+    />
   </div>
 </template>
 
