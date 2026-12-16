@@ -14,7 +14,7 @@ const saving = ref(false)
 const form = reactive<AplusSettings>({ ...DEFAULT_APLUS_SETTINGS })
 
 const placeholderHint =
-  '占位符：{{图片数量}} {{竞品品牌名}} {{竞品标题}} {{竞品五点描述}} {{竞品卖点补充}} {{A+设计说明}}'
+  '占位符：{{竞品品牌名}} {{竞品标题}} {{竞品五点描述}} {{竞品卖点补充}} {{A+设计说明}}'
 
 async function load() {
   loading.value = true

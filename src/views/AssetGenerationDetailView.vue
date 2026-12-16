@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
 import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
+import JSZip from 'jszip'
 import StatusTag from '@/components/StatusTag.vue'
 import {
   fetchTaskDetail,
@@ -31,6 +32,7 @@ const note = ref('')
 const referenceImage = ref('')
 const referenceImageUrl = ref('')
 const aplusUrls = ref<Record<string, string>>({})
+const aplusFullUrls = ref<Record<string, string>>({})
 const masterUrl = ref('')
 const masterThumbUrl = ref('')
 const productPanelOpen = ref(false)
@@ -59,6 +61,32 @@ const aplusResults = computed<TaskResultRow[]>(() =>
 const previewList = computed(() =>
   aplusResults.value.map((item) => aplusUrls.value[item.id] ?? '').filter(Boolean)
 )
+const taskDetailRows = computed(() => {
+  if (!task.value) return []
+  const totalRow = {
+    key: 'master',
+    name: '总图（未分割）',
+    thumb: masterThumbUrl.value,
+    fullUrl: masterUrl.value,
+    note: task.value.aplus_note || '',
+    reference: task.value.aplus_reference_image || '',
+    status: aplusStatus.value,
+    error: task.value.aplus_error_message || '',
+    isMaster: true
+  }
+  const sliceRows = aplusResults.value.map((item, index) => ({
+    key: item.id,
+    name: `第 ${index + 1} 段`,
+    thumb: aplusUrls.value[item.id] || '',
+    fullUrl: aplusFullUrls.value[item.id] || '',
+    note: '',
+    reference: '',
+    status: item.status,
+    error: item.error_message || '',
+    isMaster: false
+  }))
+  return [totalRow, ...sliceRows]
+})
 
 async function loadTask() {
   loading.value = true
@@ -74,6 +102,11 @@ async function loadTask() {
     const urls = await resolveTaskResultUrls(paths)
     aplusUrls.value = Object.fromEntries(
       items.map((item, index) => [item.id, urls[index] ?? paths[index] ?? ''])
+    )
+    const fullPaths = items.map((item) => item.image_path || '')
+    const fullUrls = await resolveTaskResultUrls(fullPaths)
+    aplusFullUrls.value = Object.fromEntries(
+      items.map((item, index) => [item.id, fullUrls[index] ?? fullPaths[index] ?? ''])
     )
 
     const masterPaths = [
@@ -147,6 +180,37 @@ function schedulePoll() {
     const status = task.value?.aplus_status
     if (status === 'queued' || status === 'generating') schedulePoll()
   }, 6000)
+}
+
+async function downloadOne(url: string, filename: string) {
+  if (!url) return
+  const resp = await fetch(url)
+  const blob = await resp.blob()
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(link.href)
+}
+
+async function downloadAllSlices() {
+  try {
+    const zip = new JSZip()
+    for (const [index, item] of aplusResults.value.entries()) {
+      const url = aplusFullUrls.value[item.id]
+      if (!url) continue
+      const resp = await fetch(url)
+      zip.file(`aplus-${String(index + 1).padStart(2, '0')}.jpg`, await resp.blob())
+    }
+    const blob = await zip.generateAsync({ type: 'blob' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = `A+切片-${task.value?.msku || task.value?.id || 'task'}.zip`
+    link.click()
+    URL.revokeObjectURL(link.href)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '下载失败')
+  }
 }
 
 onMounted(loadTask)
@@ -300,36 +364,95 @@ onBeforeUnmount(() => {
     </el-card>
 
     <el-card shadow="never" class="section-card">
-      <template #header><span class="section-title">生成结果明细</span></template>
-      <div class="master-section">
-        <span class="section-subtitle">未分割完整长图</span>
-        <el-image
-          v-if="masterThumbUrl"
-          :src="masterThumbUrl"
-          :preview-src-list="masterUrl ? [masterUrl] : []"
-          preview-teleported
-          fit="contain"
-          class="master-thumb"
-        />
-        <div v-else class="master-thumb master-empty">暂无完整长图</div>
-      </div>
-
-      <div v-if="aplusResults.length" class="aplus-slices">
-        <div v-for="(item, index) in aplusResults" :key="item.id" class="aplus-slice">
-          <span class="slice-label">第 {{ index + 1 }} 段 · 1464×600</span>
+      <template #header><span class="section-title">A+生成结果明细</span></template>
+      <div class="result-overview-grid">
+        <div class="result-overview-item">
           <el-image
-            v-if="aplusUrls[item.id]"
-            :src="aplusUrls[item.id]"
-            :preview-src-list="previewList"
-            :initial-index="index"
-            fit="contain"
+            v-if="masterThumbUrl"
+            :src="masterThumbUrl"
+            :preview-src-list="masterUrl ? [masterUrl] : []"
             preview-teleported
-            class="slice-image"
+            fit="contain"
+            class="result-overview-thumb"
           />
-          <div v-else class="slice-image slice-empty">无图</div>
+          <div v-else class="result-overview-thumb result-overview-empty">无图</div>
+          <div class="result-overview-name">总图</div>
         </div>
       </div>
-      <el-empty v-else description="暂无 A+ 生成结果" :image-size="80" />
+    </el-card>
+
+    <el-card shadow="never" class="section-card">
+      <template #header>
+        <div class="detail-head">
+          <span class="section-title">A+任务明细</span>
+          <el-button size="small" type="primary" :disabled="!aplusResults.length" @click="downloadAllSlices">
+            批量下载
+          </el-button>
+        </div>
+      </template>
+      <el-table :data="taskDetailRows" size="small" border>
+        <el-table-column type="index" label="#" width="48" align="center" />
+        <el-table-column prop="name" label="图片名称" width="130" />
+        <el-table-column label="生成结果" width="130" align="center">
+          <template #default="{ row }">
+            <el-image
+              v-if="row.thumb"
+              :src="row.thumb"
+              :preview-src-list="row.fullUrl ? [row.fullUrl] : []"
+              preview-teleported
+              fit="contain"
+              class="detail-thumb"
+            />
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="自定义要求" min-width="200">
+          <template #default="{ row }">{{ row.note || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="纠正参考图" width="110" align="center">
+          <template #default="{ row }">
+            <el-image
+              v-if="row.reference"
+              :src="row.reference"
+              :preview-src-list="[row.reference]"
+              preview-teleported
+              fit="contain"
+              class="detail-thumb"
+            />
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="当前状态" width="100" align="center">
+          <template #default="{ row }">
+            <StatusTag v-if="row.status" :status="row.status" />
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="error" label="失败原因" min-width="160">
+          <template #default="{ row }">{{ row.error || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="AI模型" width="170">
+          <template #default>{{ aplusModelLabel }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="80" align="center">
+          <template #default="{ row }">
+            <el-button v-if="row.isMaster" link type="warning" @click="generate">重做</el-button>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="下载" width="72" align="center">
+          <template #default="{ row, $index }">
+            <el-button
+              link
+              type="primary"
+              :disabled="!row.fullUrl"
+              @click="downloadOne(row.fullUrl, row.isMaster ? 'A+总图.jpg' : `A+第${$index}段.jpg`)"
+            >
+              下载
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
     </el-card>
   </div>
 </template>
@@ -603,5 +726,50 @@ onBeforeUnmount(() => {
   border: 1px solid #ebeef5;
   border-radius: 4px;
   background: #fff;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.result-overview-grid {
+  display: flex;
+  gap: 14px;
+}
+
+.result-overview-item {
+  width: 160px;
+}
+
+.result-overview-thumb {
+  width: 160px;
+  height: 160px;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+
+.result-overview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b1b3b8;
+}
+
+.result-overview-name {
+  margin-top: 6px;
+  color: #606266;
+  font-size: 11px;
+  text-align: center;
+}
+
+.detail-thumb {
+  width: 96px;
+  height: 72px;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  background: #f5f7fa;
 }
 </style>
