@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-17
+
+### 修复
+
+- 继续修复线上 Chrome 点击批量下载仍报 `Failed to fetch` 的问题。
+- 根因是 Neon Functions 的 AWS 网关对浏览器 `OPTIONS` 预检请求返回 403；带 `Authorization` 头的下载、签名和唤醒请求都会先触发预检。
+- 图片签名改为无自定义请求头的短时鉴权 GET，批量/单张下载改走同样不触发预检的鉴权 GET 中转。
+- 页面任务唤醒也改为不触发预检的短时鉴权 POST。
+- 所有短期 token 仅用于即时请求，不写入页面 URL、数据库或配置。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run test:unit` 通过。
+- Neon Functions TypeScript 检查通过。
+- `npm run build` 通过。
+- 线上 Google Chrome 实际点击“批量下载”不再出现 `Failed to fetch`，页面提示打包成功。
+
 ## [0.2.2] - 2026-12-17
 
 ### 修复

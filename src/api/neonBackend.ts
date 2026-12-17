@@ -42,11 +42,35 @@ export async function signNeonStorageUrls(
   expiresIn: number
 ): Promise<string[]> {
   if (!paths.length) return []
-  const result = await apiJson<{ urls: string[] }>('/storage/sign-download', {
-    method: 'POST',
-    body: JSON.stringify({ bucket, paths, expiresIn })
+  const { data: ticket, error } = await requireSupabase().rpc('create_storage_sign_ticket', {
+    p_bucket: bucket,
+    p_paths: paths,
+    p_expires: expiresIn
   })
-  return result.urls
+  if (error || !ticket) throw new Error(error?.message || '创建图片访问票据失败')
+  return new Promise((resolve, reject) => {
+    const callback = `__neonSign_${Date.now()}_${Math.random().toString(36).slice(2)}`
+    const query = new URLSearchParams({
+      ticket: String(ticket),
+      callback
+    })
+    const script = document.createElement('script')
+    const cleanup = () => {
+      delete (window as unknown as Record<string, unknown>)[callback]
+      script.remove()
+    }
+    ;(window as unknown as Record<string, unknown>)[callback] = (payload: { urls?: string[] }) => {
+      cleanup()
+      resolve(payload.urls || [])
+    }
+    script.async = true
+    script.src = `${requireApiBase()}/storage/sign-download?${query}`
+    script.onerror = () => {
+      cleanup()
+      reject(new Error('图片签名失败'))
+    }
+    document.head.appendChild(script)
+  })
 }
 
 export async function uploadNeonObject(
@@ -74,26 +98,41 @@ export async function uploadNeonObject(
 }
 
 export async function wakeNeonWorker(): Promise<void> {
-  await apiJson('/run', { method: 'POST', body: '{}' })
+  const token = await accessToken()
+  const image = new Image()
+  image.src = `${requireApiBase()}/run?token=${encodeURIComponent(token)}`
 }
 
-/** 通过 Neon 后端鉴权中转读取私有对象，避免对象存储签名地址的浏览器 CORS 限制。 */
-export async function downloadNeonStoredObject(stored: string): Promise<Blob> {
+function clickDownload(url: string): void {
+  const link = document.createElement('a')
+  link.href = url
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  setTimeout(() => link.remove(), 1000)
+}
+
+/** 用顶层下载导航读取私有对象，不经过浏览器跨域 fetch。 */
+export async function startNeonStoredObjectDownload(stored: string): Promise<void> {
   const match = stored.match(/^neon:\/\/(task-results|task-references)\/(.+)$/)
   if (!match) throw new Error('图片地址格式无效')
   const bucket = match[1]
   const path = match[2]
-  const token = await accessToken()
-  const response = await fetch(
-    `${requireApiBase()}/storage/download?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store'
-    }
-  )
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(payload?.error || `图片下载失败（${response.status}）`)
-  }
-  return response.blob()
+  const { data: ticket, error } = await requireSupabase().rpc('create_object_download_ticket', {
+    p_bucket: bucket,
+    p_path: path
+  })
+  if (error || !ticket) throw new Error(error?.message || '创建图片下载票据失败')
+  const query = new URLSearchParams({ ticket: String(ticket), download: '1' })
+  clickDownload(`${requireApiBase()}/storage/download?${query}`)
+}
+
+/** 服务端读取原图并打包，浏览器只负责接收附件下载。 */
+export async function startNeonTaskZipDownload(taskId: string): Promise<void> {
+  const { data: ticket, error } = await requireSupabase().rpc('create_task_zip_ticket', {
+    p_task_id: taskId
+  })
+  if (error || !ticket) throw new Error(error?.message || '创建批量下载票据失败')
+  const query = new URLSearchParams({ ticket: String(ticket) })
+  clickDownload(`${requireApiBase()}/storage/task-zip?${query}`)
 }

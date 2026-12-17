@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useWindowSize } from '@vueuse/core'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight, Download, Picture, Plus, Upload } from '@element-plus/icons-vue'
-import JSZip from 'jszip'
 import {
   createTask,
   fetchTaskDetail,
@@ -34,7 +33,7 @@ import {
   fetchSupportedMarketplaces
 } from '@/api/settings'
 import { fetchAccountCenter } from '@/api/account'
-import { downloadNeonStoredObject } from '@/api/neonBackend'
+import { startNeonStoredObjectDownload, startNeonTaskZipDownload } from '@/api/neonBackend'
 import { useUserStore } from '@/stores/user'
 import {
   diffMs,
@@ -772,20 +771,6 @@ function rowError(row: unknown, index: number): string {
   return '—'
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
-function safeFileName(name: string, index: number): string {
-  const cleaned = name.replace(/[\\/:*?"<>|]/g, '_').trim() || 'image'
-  return `${String(index + 1).padStart(2, '0')}-${cleaned}`
-}
-
 async function openResultPreview(resultId: string | undefined) {
   if (!resultId || previewOpening.value) return
   const entries = previewEntries.value
@@ -805,7 +790,6 @@ async function openResultPreview(resultId: string | undefined) {
 }
 
 async function downloadSingle(row: unknown, index: number) {
-  const current = row as SubtemplateRow
   const result = resultFor(row, index)
   if (!result) return
   const originalPath = getResultOriginalPath(result)
@@ -814,9 +798,7 @@ async function downloadSingle(row: unknown, index: number) {
     return
   }
   try {
-    const blob = await downloadNeonStoredObject(originalPath)
-    const ext = blob.type.includes('jpeg') ? 'jpg' : 'png'
-    downloadBlob(blob, `${safeFileName(current.name, index)}.${ext}`)
+    await startNeonStoredObjectDownload(originalPath)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '下载失败')
   }
@@ -830,19 +812,8 @@ async function downloadBatch() {
   }
   downloadingZip.value = true
   try {
-    const zip = new JSZip()
-    const files = await Promise.all(
-      entries.map(async (entry) => {
-        const blob = await downloadNeonStoredObject(entry.originalPath)
-        return { entry, blob }
-      })
-    )
-    for (const { entry, blob } of files) {
-      const ext = blob.type.includes('jpeg') ? 'jpg' : 'png'
-      zip.file(`${safeFileName(entry.name, entry.index)}.${ext}`, blob)
-    }
-    downloadBlob(await zip.generateAsync({ type: 'blob' }), `task-${taskId.value}-images.zip`)
-    ElMessage.success(`已打包 ${files.length} 张图片`)
+    await startNeonTaskZipDownload(taskId.value)
+    ElMessage.success('已开始下载图片压缩包')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '下载失败')
   } finally {
