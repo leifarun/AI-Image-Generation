@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-17
+
+### 修复
+
+- 修复任务详情批量下载和单张下载出现 `Failed to fetch` 的问题。
+- 原因是浏览器用 `fetch()` 直接读取 Neon 私有对象存储地址时被 CORS 拦截；图片预览不受影响，但 JSZip 无法取得原图 Blob。
+- 新增鉴权下载接口 `/storage/download`，由 Neon Function 校验用户身份后读取私有对象并返回图片字节。
+- 批量下载与单张下载改用该接口，JSZip 不再直接请求对象存储签名地址。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npm run test:unit` 通过。
+- Neon Functions TypeScript 检查通过。
+- `npm run build` 通过。
+- 已实际点击任务详情“批量下载”，成功生成包含 2 张图片的 ZIP。
+
 ## [0.2.1] - 2026-12-17
 
 ### 修复

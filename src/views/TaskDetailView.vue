@@ -34,6 +34,7 @@ import {
   fetchSupportedMarketplaces
 } from '@/api/settings'
 import { fetchAccountCenter } from '@/api/account'
+import { downloadNeonStoredObject } from '@/api/neonBackend'
 import { useUserStore } from '@/stores/user'
 import {
   diffMs,
@@ -803,35 +804,21 @@ async function openResultPreview(resultId: string | undefined) {
   }
 }
 
-async function originalResultUrl(result: DetailResult): Promise<string | null> {
-  const originalPath = getResultOriginalPath(result)
-  if (!originalPath) return null
-  const [url] = await resolveTaskResultUrls([originalPath])
-  return url || null
-}
-
 async function downloadSingle(row: unknown, index: number) {
   const current = row as SubtemplateRow
   const result = resultFor(row, index)
   if (!result) return
-  let url: string | null = null
-  try {
-    url = await originalResultUrl(result)
-  } catch {
-    url = null
-  }
-  if (!url) {
+  const originalPath = getResultOriginalPath(result)
+  if (!originalPath) {
     ElMessage.warning('图片地址尚未就绪')
     return
   }
   try {
-    const resp = await fetch(url)
-    if (!resp.ok) throw new Error(String(resp.status))
-    const blob = await resp.blob()
+    const blob = await downloadNeonStoredObject(originalPath)
     const ext = blob.type.includes('jpeg') ? 'jpg' : 'png'
     downloadBlob(blob, `${safeFileName(current.name, index)}.${ext}`)
-  } catch {
-    window.open(url, '_blank')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '下载失败')
   }
 }
 
@@ -844,16 +831,10 @@ async function downloadBatch() {
   downloadingZip.value = true
   try {
     const zip = new JSZip()
-    const originalUrls = await resolveTaskResultUrls(
-      entries.map((entry) => entry.originalPath)
-    )
     const files = await Promise.all(
-      entries.map(async (entry, entryIndex) => {
-        const originalUrl = originalUrls[entryIndex]
-        if (!originalUrl) throw new Error(`第 ${entry.index + 1} 张图片地址尚未就绪`)
-        const resp = await fetch(originalUrl)
-        if (!resp.ok) throw new Error(`第 ${entry.index + 1} 张图片下载失败`)
-        return { entry, blob: await resp.blob() }
+      entries.map(async (entry) => {
+        const blob = await downloadNeonStoredObject(entry.originalPath)
+        return { entry, blob }
       })
     )
     for (const { entry, blob } of files) {

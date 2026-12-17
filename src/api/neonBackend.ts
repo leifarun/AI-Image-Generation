@@ -76,3 +76,24 @@ export async function uploadNeonObject(
 export async function wakeNeonWorker(): Promise<void> {
   await apiJson('/run', { method: 'POST', body: '{}' })
 }
+
+/** 通过 Neon 后端鉴权中转读取私有对象，避免对象存储签名地址的浏览器 CORS 限制。 */
+export async function downloadNeonStoredObject(stored: string): Promise<Blob> {
+  const match = stored.match(/^neon:\/\/(task-results|task-references)\/(.+)$/)
+  if (!match) throw new Error('图片地址格式无效')
+  const bucket = match[1]
+  const path = match[2]
+  const token = await accessToken()
+  const response = await fetch(
+    `${requireApiBase()}/storage/download?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store'
+    }
+  )
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { error?: string } | null
+    throw new Error(payload?.error || `图片下载失败（${response.status}）`)
+  }
+  return response.blob()
+}

@@ -52,7 +52,7 @@ async function authenticate(request: Request): Promise<{ userId: string; profile
   if (!userId) throw new Response('Unauthorized', { status: 401 })
   const profile = await pool.query(
     `select id from public.profiles
-      where auth_user_id = $1 and status = 'active' and is_service = false
+      where auth_user_id = $1 and status = 'active'
       limit 1`,
     [userId]
   )
@@ -113,6 +113,34 @@ app.post('/storage/sign-download', async (c) => {
     if (error instanceof Response) return error
     console.error('[storage/sign-download]', error)
     return c.json({ error: '生成图片地址失败' }, 500)
+  }
+})
+
+app.get('/storage/download', async (c) => {
+  try {
+    await authenticate(c.req.raw)
+    const bucket = c.req.query('bucket') || ''
+    const path = cleanPath(c.req.query('path'))
+    if (!allowedBuckets.has(bucket)) return c.json({ error: '不允许访问该存储桶' }, 400)
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: path }))
+    if (!object.Body) return c.json({ error: '图片不存在' }, 404)
+    const bytes = await object.Body.transformToByteArray()
+    const body = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength
+    ) as ArrayBuffer
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': object.ContentType || 'application/octet-stream',
+        'Content-Length': String(bytes.byteLength),
+        'Cache-Control': 'private, no-store'
+      }
+    })
+  } catch (error) {
+    if (error instanceof Response) return error
+    console.error('[storage/download]', error)
+    return c.json({ error: '图片下载失败' }, 500)
   }
 })
 
