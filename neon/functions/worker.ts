@@ -802,14 +802,14 @@ async function finishTask(
 
   const results = rows ?? []
   const isRedo = redoSubtemplateIds.length > 0
-  const redoIdSet = new Set(redoSubtemplateIds)
   let statuses: string[]
   if (subtemplates.length) {
     statuses = subtemplates.map((s) => {
       const found = results.find((r) => r.subtemplate_id === s.id)
       if (found) return found.status
-      // 单张重做只处理被点中的那一张：其它缺失的图按“失败”结算，不再自动补做。
-      return isRedo && !redoIdSet.has(s.id) ? 'failed' : 'waiting'
+      // 没有任何结果记录说明这张从未运行过，仍应继续补跑。
+      // 已经运行过但失败的子模板会有 failed 结果记录，不会落入这里。
+      return 'waiting'
     })
   } else {
     statuses = results.map((r) => r.status)
@@ -841,7 +841,7 @@ async function finishTask(
     (id) => !results.some((result) => result.subtemplate_id === id)
   )
   const redoSentinel =
-    isRedo && status !== 'succeeded'
+    isRedo && !hasWaiting && status !== 'succeeded'
       ? remainingRedoIds[0] ?? redoSubtemplateIds[redoSubtemplateIds.length - 1] ?? null
       : null
 
