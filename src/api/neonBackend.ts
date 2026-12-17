@@ -1,4 +1,5 @@
 import { requireSupabase } from '@/api/supabase'
+import JSZip from 'jszip'
 
 const apiBase = ((import.meta.env.VITE_NEON_API_FUNCTION_URL as string | undefined) || '')
   .replace(/\/+$/, '')
@@ -103,16 +104,30 @@ export async function wakeNeonWorker(): Promise<void> {
   image.src = `${requireApiBase()}/run?token=${encodeURIComponent(token)}`
 }
 
-function clickDownload(url: string): void {
+function clickBlobDownload(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob)
   const link = document.createElement('a')
-  link.href = url
+  link.href = objectUrl
+  link.download = filename
   link.style.display = 'none'
   document.body.appendChild(link)
   link.click()
-  setTimeout(() => link.remove(), 1000)
+  setTimeout(() => {
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+  }, 1000)
 }
 
-/** 用顶层下载导航读取私有对象，不经过浏览器跨域 fetch。 */
+function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return bytes
+}
+
+/** 通过 Neon Data API RPC 取回下载副本，不访问 Neon Compute/Object Storage 跨域端点。 */
 export async function startNeonStoredObjectDownload(stored: string): Promise<void> {
   const match = stored.match(/^neon:\/\/(task-results|task-references)\/(.+)$/)
   if (!match) throw new Error('图片地址格式无效')
@@ -123,16 +138,36 @@ export async function startNeonStoredObjectDownload(stored: string): Promise<voi
     p_path: path
   })
   if (error || !ticket) throw new Error(error?.message || '创建图片下载票据失败')
-  const query = new URLSearchParams({ ticket: String(ticket), download: '1' })
-  clickDownload(`${requireApiBase()}/storage/download?${query}`)
+  const payload = await requireSupabase().rpc('get_object_download_payload', {
+    p_ticket: ticket
+  })
+  if (payload.error) throw new Error(payload.error.message)
+  const row = Array.isArray(payload.data) ? payload.data[0] : null
+  if (!row?.data_b64) throw new Error('图片下载副本不存在')
+  clickBlobDownload(
+    new Blob([decodeBase64(row.data_b64)], { type: row.content_type || 'image/jpeg' }),
+    row.filename || path.split('/').pop() || 'image.jpg'
+  )
 }
 
-/** 服务端读取原图并打包，浏览器只负责接收附件下载。 */
+/** 通过 Data API 取回原图下载副本并在浏览器内打包。 */
 export async function startNeonTaskZipDownload(taskId: string): Promise<void> {
   const { data: ticket, error } = await requireSupabase().rpc('create_task_zip_ticket', {
     p_task_id: taskId
   })
   if (error || !ticket) throw new Error(error?.message || '创建批量下载票据失败')
-  const query = new URLSearchParams({ ticket: String(ticket) })
-  clickDownload(`${requireApiBase()}/storage/task-zip?${query}`)
+  const payload = await requireSupabase().rpc('get_task_zip_payload', {
+    p_ticket: ticket
+  })
+  if (payload.error) throw new Error(payload.error.message)
+  const rows = Array.isArray(payload.data) ? payload.data : []
+  if (!rows.length) throw new Error('图片下载副本不存在')
+  const zip = new JSZip()
+  for (const row of rows) {
+    zip.file(row.filename, decodeBase64(row.data_b64), { binary: true })
+  }
+  clickBlobDownload(
+    await zip.generateAsync({ type: 'blob' }),
+    `task-${taskId}-images.zip`
+  )
 }

@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-17
+
+### 修复
+
+- 批量下载彻底改为只通过 Neon Data API，不再访问浏览器会拦截或要求跨域预检的 Compute/Object Storage 地址。
+- 新增 `task_download_blobs` 下载副本表和一次性票据保护的 `get_task_zip_payload` / `get_object_download_payload` RPC。
+- 批量下载通过 Data API 取回原图 Base64 后继续使用 JSZip 在浏览器打包；单张下载使用相同链路。
+- 当前生成任务及历史成功结果共 44 张图片已回填下载副本；后续生成结果由 Neon Function 同步保存下载副本。
+- 票据由登录态 RPC 生成，绑定用户与用途，2 分钟有效且只能使用一次。
+
+### 验证
+
+- Data API 返回当前任务 2 张原图下载副本：560,000 / 309,381 Base64 字符。
+- `npm run typecheck` 通过。
+- `npm run test:unit` 通过。
+- Neon Functions TypeScript 检查通过。
+- `npm run build` 通过。
+
 ## [0.2.3] - 2026-12-17
 
 ### 修复

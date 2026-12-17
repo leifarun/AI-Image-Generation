@@ -6,14 +6,17 @@
 
 import {
   DeleteObjectsCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client
 } from '@aws-sdk/client-s3'
+import { attachDatabasePool } from '@neon/functions'
 import { fetchWithToken, NeonPostgrestClient } from '@neon/neon-js'
 import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { Image } from 'imagescript'
+import { Pool } from 'pg'
 import {
   FOURS_API_GEMINI_IMAGE_MODEL_IDS,
   FOURS_API_OPENAI_IMAGE_MODEL_IDS,
@@ -117,6 +120,13 @@ const s3 = new S3Client({
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
   }
 })
+
+const downloadDb = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 2,
+  ssl: { rejectUnauthorized: false }
+})
+attachDatabasePool(downloadDb)
 
 /** 为原 process-task 代码提供与 Supabase Storage 相同的局部 API。 */
 const storage = {
@@ -1818,6 +1828,29 @@ interface InsertResultOptions {
   outputHeight: number
 }
 
+async function storeDownloadBlob(
+  resultId: string,
+  taskId: string,
+  savedPath: string
+): Promise<void> {
+  if (!savedPath.startsWith('neon://task-results/')) return
+  try {
+    const path = savedPath.slice('neon://task-results/'.length)
+    const object = await s3.send(new GetObjectCommand({ Bucket: 'task-results', Key: path }))
+    if (!object.Body) return
+    const bytes = await object.Body.transformToByteArray()
+    await downloadDb.query(
+      `insert into public.task_download_blobs(result_id, task_id, content_type, data)
+       values ($1, $2, $3, $4)
+       on conflict (result_id) do update
+         set content_type = excluded.content_type, data = excluded.data`,
+      [resultId, taskId, object.ContentType || 'image/jpeg', Buffer.from(bytes)]
+    )
+  } catch (error) {
+    console.error(`[task ${taskId}] 保存下载用图片副本失败:`, error)
+  }
+}
+
 async function insertResultAndCost(options: InsertResultOptions): Promise<string> {
   const {
     taskId,
@@ -1845,6 +1878,7 @@ async function insertResultAndCost(options: InsertResultOptions): Promise<string
   if (resultInsertError || !insertedResult) {
     throw new Error(`保存结果图记录失败：${resultInsertError?.message ?? '未知'}`)
   }
+  await storeDownloadBlob(insertedResult.id, taskId, savedPath)
 
   const amount = calculateGenerationCost(model, referenceCount, outputWidth, outputHeight)
   const { error: costInsertError } = await supabase
