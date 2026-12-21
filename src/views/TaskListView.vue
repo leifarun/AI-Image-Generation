@@ -483,7 +483,7 @@ const taskColumnOptions: ListColumnOption[] = [
   { field: 'first_completed_at', title: '首次结束时间', exportValue: (row) => formatDateTime(row.first_completed_at) },
   { field: 'first_gen_duration', title: '首次生成耗时', exportValue: (row) => firstGenerationText(row) },
   { field: 'first_queue_duration', title: '首次排队耗时', exportValue: (row) => firstQueueText(row) },
-  { field: 'avg_duration', title: '平均生成时间', exportValue: (row) => avgText(row) },
+  { field: 'avg_duration', title: '平均生成耗时', exportValue: (row) => avgText(row) },
   { field: 'result_summary', title: '生成结果', exportValue: (row) => (resultThumbs.value[row.id] ?? []).join(' | ') }
 ]
 
@@ -970,7 +970,7 @@ const gridOptions = reactive<VxeGridProps>({
     { field: 'first_completed_at', title: '首次结束时间', width: TABLE_WIDTHS.firstTime, formatter: ({ cellValue }) => formatDateTime(cellValue) },
     { field: 'first_gen_duration', title: '首次生成耗时', width: TABLE_WIDTHS.duration, slots: { default: 'gen' } },
     { field: 'first_queue_duration', title: '首次排队耗时', width: TABLE_WIDTHS.duration, slots: { default: 'queue' } },
-    { field: 'avg_duration', title: '平均生成时间', width: TABLE_WIDTHS.duration, slots: { default: 'avg' } },
+    { field: 'avg_duration', title: '平均生成耗时', width: TABLE_WIDTHS.duration, slots: { default: 'avg' } },
     { field: 'result_summary', title: '生成结果', width: TABLE_WIDTHS.result, fixed: 'right', slots: { default: 'results' } }
   ],
   pagerConfig: {

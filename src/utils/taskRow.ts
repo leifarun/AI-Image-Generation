@@ -31,12 +31,16 @@ export function firstGenerationText(row: TaskRow): string {
 }
 
 export function firstQueueText(row: TaskRow): string {
-  return formatDurationMs(diffMs(row.created_at, row.first_completed_at))
+  return formatDurationMs(diffMs(row.created_at, row.first_started_at))
 }
 
 export function avgText(row: TaskRow): string {
   return formatDurationMs(
-    avgGenerationMs(row.first_started_at, row.first_completed_at, row.image_count)
+    avgGenerationMs(
+      row.first_started_at,
+      row.first_completed_at,
+      row.initial_subtemplate_ids?.length || row.image_count
+    )
   )
 }
 

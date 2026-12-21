@@ -995,18 +995,23 @@ function firstGenerationText(row: {
 
 function firstQueueText(row: {
   created_at: string
-  first_completed_at: string | null
+  first_started_at: string | null
 }): string {
-  return formatDurationMs(diffMs(row.created_at, row.first_completed_at))
+  return formatDurationMs(diffMs(row.created_at, row.first_started_at))
 }
 
 function firstAverageText(row: {
   first_started_at: string | null
   first_completed_at: string | null
   image_count: number
+  initial_subtemplate_ids?: string[] | null
 }): string {
   return formatDurationMs(
-    avgGenerationMs(row.first_started_at, row.first_completed_at, row.image_count)
+    avgGenerationMs(
+      row.first_started_at,
+      row.first_completed_at,
+      row.initial_subtemplate_ids?.length || row.image_count
+    )
   )
 }
 
@@ -1552,7 +1557,7 @@ onBeforeUnmount(() => {
               <span class="bi-value">{{ firstQueueText(detail) }}</span>
             </div>
             <div class="base-info-cell">
-              <span class="bi-label">平均生成时间</span>
+              <span class="bi-label">平均生成耗时</span>
               <span class="bi-value">{{ firstAverageText(detail) }}</span>
             </div>
           </div>

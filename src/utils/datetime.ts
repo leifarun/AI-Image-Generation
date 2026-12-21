@@ -44,7 +44,7 @@ export function diffMs(
   return endTime - startTime
 }
 
-/** 平均生成时间 = (结束时间 - 生成时间) / 图片数量 */
+/** 平均生成耗时 = (首次结束时间 - 首次开始生成时间) / 首次参与生成的图片数 */
 export function avgGenerationMs(
   startedAt: string | null | undefined,
   completedAt: string | null | undefined,

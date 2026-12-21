@@ -858,7 +858,7 @@ async function handleTask(taskId: string): Promise<void> {
 }
 
 // 根据逐图结果结算任务状态：
-// - 等待运行（有图待生成）：queued / partial_success / partial_failure
+// - 等待运行（有图待生成）：queued
 // - 全部完成：succeeded；全部失败：failed；部分失败：partial_failure
 async function finishTask(
   taskId: string,
@@ -898,13 +898,7 @@ async function finishTask(
 
   let status: string
   if (hasWaiting) {
-    if (hasFailed && hasSucceeded) {
-      status = 'partial_failure'
-    } else if (hasSucceeded) {
-      status = 'partial_success'
-    } else {
-      status = 'queued'
-    }
+    status = 'queued'
   } else if (hasFailed && hasSucceeded) {
     status = 'partial_failure'
   } else if (hasFailed) {
