@@ -80,16 +80,13 @@ async function consumeTicket(ticket: string, purpose: 'sign' | 'download' | 'tas
 async function consumeWakeTicket(ticket: string): Promise<string> {
   if (!/^[0-9a-f-]{36}$/i.test(ticket)) throw new Response('Invalid ticket', { status: 401 })
   const result = await pool.query(
-    `update public.storage_access_tickets t
+    `update public.storage_access_tickets
         set used_at = now()
-      from public.profiles p
-      where t.ticket = $1
-        and t.purpose = 'wake'
-        and t.used_at is null
-        and t.expires_at > now()
-        and p.auth_user_id = t.auth_user_id
-        and p.status = 'active'
-      returning t.auth_user_id`,
+      where ticket = $1
+        and purpose = 'wake'
+        and used_at is null
+        and expires_at > now()
+      returning auth_user_id`,
     [ticket]
   )
   if (!result.rows[0]) throw new Response('Ticket expired', { status: 401 })

@@ -346,6 +346,7 @@ async function readAutoDeleteDays(): Promise<number> {
 }
 
 function resultStoragePath(imagePath: string): string | null {
+  if (!imagePath) return null
   const neonMarker = 'neon://task-results/'
   if (imagePath.startsWith(neonMarker)) return imagePath.slice(neonMarker.length)
   const marker = '/object/public/task-results/'
@@ -357,6 +358,7 @@ function resultStoragePath(imagePath: string): string | null {
 }
 
 function referenceStoragePath(value: string): string | null {
+  if (!value) return null
   const marker = 'neon://task-references/'
   return value.startsWith(marker) ? value.slice(marker.length) : null
 }
