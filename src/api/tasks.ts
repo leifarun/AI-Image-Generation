@@ -470,6 +470,31 @@ function extractResultPath(stored: string): string | null {
   return null
 }
 
+const referenceMarker = 'neon://task-references/'
+
+export function extractReferencePath(stored: string): string | null {
+  return stored.startsWith(referenceMarker) ? stored.slice(referenceMarker.length) : null
+}
+
+/** 把私有参考图永久路径临时签成浏览器可直接加载的地址。 */
+export async function resolveReferenceImageUrls(values: string[]): Promise<string[]> {
+  const needed = new Map<number, string>()
+  values.forEach((value, index) => {
+    const path = extractReferencePath(value)
+    if (path) needed.set(index, path)
+  })
+  if (!needed.size) return [...values]
+
+  const paths = [...needed.values()]
+  const signed = await signNeonStorageUrls('task-references', paths, 3600).catch(() => [])
+  const byIndex = new Map<string, string>()
+  ;[...needed.entries()].forEach(([index, path], signedIndex) => {
+    const url = signed[signedIndex]
+    if (url) byIndex.set(String(index), url)
+  })
+  return values.map((value, index) => byIndex.get(String(index)) ?? value)
+}
+
 const SIGNED_URL_TTL_MS = 55 * 60 * 1000
 const signedUrlCache = new ExpiringUrlCache('aipic-studio:result-urls:v1')
 const PROCESSOR_WAKE_INTERVAL_MS = 30 * 1000
@@ -546,7 +571,5 @@ export async function uploadReferenceImage(file: File): Promise<string> {
   const safeName = file.name.replace(/[^\w.\-]+/g, '_')
   const path = `${userId}/${Date.now()}-${safeName}`
   await uploadNeonObject('task-references', path, file, file.type || 'application/octet-stream')
-  const [signedUrl] = await signNeonStorageUrls('task-references', [path], 60 * 60 * 24 * 7)
-  if (!signedUrl) throw new Error('生成图片地址失败')
-  return signedUrl
+  return `${referenceMarker}${path}`
 }

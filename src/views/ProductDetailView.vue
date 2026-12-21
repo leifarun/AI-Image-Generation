@@ -4,7 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight, Picture } from '@element-plus/icons-vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { fetchTaskDetail, deleteTask, resolveTaskResultUrls, type AssetType } from '@/api/tasks'
+import {
+  fetchTaskDetail,
+  deleteTask,
+  resolveTaskResultUrls,
+  resolveReferenceImageUrls,
+  type AssetType
+} from '@/api/tasks'
 import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatMoney } from '@/constants/pricing'
@@ -26,6 +32,7 @@ const imageUrls = ref<Record<string, string>>({})
 const previewVisible = ref(false)
 const previewUrls = ref<string[]>([])
 const previewInitialIndex = ref(0)
+const productImageUrls = ref<string[]>([])
 const templates = ref<SopTemplateRow[]>([])
 const productPanelOpen = ref(false)
 
@@ -121,6 +128,9 @@ async function loadDetail() {
     ])
     detail.value = result
     templates.value = activeTemplates
+    productImageUrls.value = await resolveReferenceImageUrls(
+      (result.product_images ?? []).filter(Boolean)
+    ).catch(() => result.product_images ?? [])
     const withThumbnail = (result.results ?? []).filter(
       (item) => item.status === 'succeeded' && Boolean(getResultThumbnailPath(item))
     )
@@ -301,10 +311,10 @@ onMounted(loadDetail)
             <span class="field-label">竞品图片</span>
             <div v-if="detail.product_images?.length" class="competitor-images">
               <el-image
-                v-for="(image, index) in detail.product_images"
+                v-for="(image, index) in productImageUrls"
                 :key="`${image}-${index}`"
                 :src="image"
-                :preview-src-list="detail.product_images"
+                :preview-src-list="productImageUrls"
                 :initial-index="index"
                 fit="cover"
                 preview-teleported

@@ -16,6 +16,7 @@ import {
   updateTaskSubtemplateIds,
   uploadReferenceImage,
   resolveTaskResultUrls,
+  resolveReferenceImageUrls,
   triggerTaskProcessor,
   checkMskuExists,
   type AssetType
@@ -187,6 +188,7 @@ const selected = reactive<Record<string, boolean>>({})
 const retrySelected = reactive<Record<string, boolean>>({})
 const rowModels = reactive<Record<string, string>>({})
 const referenceImages = reactive<Record<string, string>>({})
+const referenceImageUrls = reactive<Record<string, string>>({})
 
 const parentTemplates = computed(() => templates.value.filter((t) => !t.parent_id))
 const selectedTemplate = computed(
@@ -580,6 +582,7 @@ function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
   for (const key of Object.keys(retrySelected)) delete retrySelected[key]
   for (const key of Object.keys(rowModels)) delete rowModels[key]
   for (const key of Object.keys(referenceImages)) delete referenceImages[key]
+  for (const key of Object.keys(referenceImageUrls)) delete referenceImageUrls[key]
   const sourceNotes = taskDetail.subtemplate_notes ?? {}
   const sourceModels = taskDetail.subtemplate_models ?? {}
   const sourceReferenceImages = taskDetail.subtemplate_reference_images ?? {}
@@ -596,6 +599,19 @@ function populateDetailFields(taskDetail: NonNullable<typeof detail.value>) {
   }
 
   populateProductForm(taskDetail)
+}
+
+async function refreshReferenceImageUrls() {
+  const entries = Object.entries(referenceImages)
+  const resolved = await resolveReferenceImageUrls(entries.map(([, value]) => value)).catch(() => null)
+  if (!resolved) return
+  entries.forEach(([id, raw], index) => {
+    referenceImageUrls[id] = resolved[index] ?? raw
+  })
+}
+
+function referenceImageSrc(id: string | null): string {
+  return (id ? referenceImageUrls[id] : '') || (id ? referenceImages[id] : '') || ''
 }
 
 function populateProductForm(taskDetail: NonNullable<typeof detail.value>) {
@@ -637,6 +653,7 @@ async function initializeDetail() {
   populateDetailFields(taskDetail)
   if (hasPendingSubtemplate.value) triggerTaskProcessor()
   await resolveDetailResultUrls(taskDetail)
+  await refreshReferenceImageUrls()
   scheduleTaskPoll()
 }
 
@@ -888,6 +905,7 @@ async function handleReferenceFile(event: Event) {
   try {
     const url = await uploadReferenceImage(file)
     referenceImages[rowId] = url
+    await refreshReferenceImageUrls()
     ElMessage.success('纠正参考图已上传')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '上传失败')
@@ -1811,8 +1829,8 @@ onBeforeUnmount(() => {
             <div class="reference-cell">
               <el-image
                 v-if="referenceImages[row.id]"
-                :src="referenceImages[row.id]"
-                :preview-src-list="[referenceImages[row.id]]"
+                :src="referenceImageSrc(row.id)"
+                :preview-src-list="[referenceImageSrc(row.id)]"
                 :z-index="4000"
                 preview-teleported
                 fit="cover"

@@ -1,7 +1,7 @@
 {
   "name": "aipic-studio",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "type": "module",
   "description": "AI 卖点图工场：豆包 AI 亚马逊卖点图生成工具（内部系统）",
   "scripts": {
@@ -16,14 +16,11 @@
     "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@element-plus/icons-vue": "^2.3.2",
     "@neon/config": "^1.16.0",
-    "@neon/env": "^2.1.27",
     "@neon/functions": "^0.11.0",
     "@neon/neon-js": "^0.10.3",
     "@vueuse/core": "^15.0.0",
-    "@vxe-ui/core": "^4.5.9",
     "dayjs": "^1.11.23",
     "element-plus": "^2.14.8",
-    "files-sdk": "^3.2.2",
     "hono": "^4.13.27",
     "imagescript": "^4.0.0",
     "jszip": "^3.10.2",

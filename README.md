@@ -8,7 +8,7 @@
 - Vue 3 + TypeScript（strict）+ Vite 7
 - Element Plus + vxe-table
 - Pinia + persistedstate
-- Supabase（数据库 / 登录 / 存储 / Edge Functions）
+- Neon（PostgreSQL / Managed Better Auth / Data API / Object Storage / Functions）
 - Hash 路由 + GitHub Pages 部署
 
 ## 本地开发
@@ -28,5 +28,4 @@ npm run preview
 ## 部署
 
 推送到 GitHub 仓库的 `main` 分支后，`.github/workflows/deploy-pages.yml`
-会自动构建并发布到 GitHub Pages（需在仓库 Settings → Pages 中将
-Source 设为 GitHub Actions）。
+会自动构建并发布到 GitHub Pages。后端部署见 `docs/neon/README.md`。

@@ -19,6 +19,7 @@ import {
   fetchTaskResultImages,
   deleteTask,
   resolveTaskResultUrls,
+  resolveReferenceImageUrls,
   type AssetType,
   type TaskRow,
   type TaskResultImage
@@ -113,6 +114,7 @@ watch(
 
 const tableData = ref<TaskRow[]>([])
 const resultThumbs = ref<Record<string, string[]>>({})
+const productImageUrlsByTask = reactive<Record<string, string[]>>({})
 const progressByTask = ref<Record<string, { done: number; total: number }>>({})
 const noImageUrl = `${import.meta.env.BASE_URL}no-image.png`
 const loading = ref(false)
@@ -195,6 +197,7 @@ async function loadData() {
     })
     tableData.value = result.rows
     total.value = result.total
+    void loadProductImages(result.rows)
     if (!isProductMode.value) void loadThumbnails(result.rows)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载任务失败')
@@ -202,6 +205,20 @@ async function loadData() {
     loading.value = false
     lastLoadedAt = Date.now()
   }
+}
+
+async function loadProductImages(rows: TaskRow[]) {
+  const next: Record<string, string[]> = {}
+  for (const row of rows) {
+    const images = row.product_images?.filter(Boolean) ?? []
+    if (!images.length) continue
+    next[row.id] = await resolveReferenceImageUrls(images).catch(() => images)
+  }
+  Object.assign(productImageUrlsByTask, next)
+}
+
+function resolvedProductImageUrls(row: TaskRow): string[] {
+  return productImageUrlsByTask[row.id] ?? row.product_images ?? []
 }
 
 async function loadThumbnails(rows: TaskRow[]) {
@@ -1362,10 +1379,10 @@ watch(isProductMode, async () => {
                 <span class="product-data-label">图片：</span>
                 <div v-if="row.product_images?.length" class="product-image-grid">
                   <el-image
-                    v-for="(imageUrl, imageIndex) in row.product_images"
+                    v-for="(imageUrl, imageIndex) in resolvedProductImageUrls(row)"
                     :key="`${imageUrl}-${imageIndex}`"
                     :src="imageUrl"
-                    :preview-src-list="row.product_images"
+                    :preview-src-list="resolvedProductImageUrls(row)"
                     :initial-index="Number(imageIndex)"
                     fit="cover"
                     lazy

@@ -99,9 +99,10 @@ export async function uploadNeonObject(
 }
 
 export async function wakeNeonWorker(): Promise<void> {
-  const token = await accessToken()
+  const { data: ticket, error } = await requireSupabase().rpc('create_worker_wake_ticket')
+  if (error || !ticket) throw new Error(error?.message || '创建任务唤醒票据失败')
   const image = new Image()
-  image.src = `${requireApiBase()}/run?token=${encodeURIComponent(token)}`
+  image.src = `${requireApiBase()}/run?ticket=${encodeURIComponent(String(ticket))}`
 }
 
 function clickBlobDownload(blob: Blob, filename: string): void {

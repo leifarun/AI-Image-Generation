@@ -41,7 +41,6 @@ export default defineConfig(({ mode }) => {
             if (id.includes('echarts') || id.includes('zrender')) return 'charts'
             if (id.includes('element-plus') || id.includes('@element-plus')) return 'element-plus'
             if (id.includes('vxe-') || id.includes('xe-utils')) return 'vxe'
-            if (id.includes('@supabase')) return 'supabase'
             if (id.includes('dayjs')) return 'dayjs'
           }
         }

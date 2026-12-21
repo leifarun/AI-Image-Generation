@@ -44,6 +44,7 @@ interface GeneratedImage {
 interface SavedImageResult {
   imagePath: string
   thumbnailPath: string
+  downloadBytes: Uint8Array
 }
 
 const FALLBACK_DOUBAO_MODEL = process.env.DOUBAO_MODEL || 'doubao-seedream-5-5-261028'
@@ -316,6 +317,13 @@ async function maybeRunMaintenance(): Promise<void> {
     const days = await readAutoDeleteDays()
     await cleanupExpiredTasks(days)
     await cleanupOrphanResultFiles()
+    await cleanupOrphanReferenceFiles()
+    await supabase.rpc('purge_expired_storage_tickets').then(
+      (result) => {
+        if (result.error) console.error('[维护] 清理临时票据失败:', result.error)
+      },
+      (error) => console.error('[维护] 清理临时票据失败:', error)
+    )
 
     await supabase.from('system_settings').upsert(
       { key: 'last_cleanup_date', value: today, updated_at: new Date().toISOString() },
@@ -346,6 +354,11 @@ function resultStoragePath(imagePath: string): string | null {
   }
   if (imagePath.startsWith('results/')) return imagePath
   return null
+}
+
+function referenceStoragePath(value: string): string | null {
+  const marker = 'neon://task-references/'
+  return value.startsWith(marker) ? value.slice(marker.length) : null
 }
 
 async function cleanupExpiredTasks(days: number): Promise<void> {
@@ -382,36 +395,86 @@ async function cleanupExpiredTasks(days: number): Promise<void> {
 }
 
 async function cleanupOrphanResultFiles(): Promise<void> {
-  const { data: topLevel, error } = await storage
-    .from('task-results')
-    .list('results', { limit: 1000 })
-  if (error) {
-    console.error('[维护] 读取结果桶失败:', error)
+  const referenced = new Set<string>()
+  const { data: resultRows, error: resultError } = await supabase
+    .from('task_results')
+    .select('image_path, thumbnail_path')
+  if (resultError) {
+    console.error('[维护] 读取结果引用失败:', resultError)
     return
   }
+  for (const row of resultRows ?? []) {
+    const image = resultStoragePath(row.image_path)
+    const thumbnail = resultStoragePath(row.thumbnail_path)
+    if (image) referenced.add(image)
+    if (thumbnail) referenced.add(thumbnail)
+  }
 
-  for (const entry of topLevel ?? []) {
-    // 顶层目录以任务 UUID 命名；文件记录 id 为 null。
-    if (entry.id !== null) continue
-    const taskId = entry.name
-    const { data: task } = await supabase
-      .from('tasks')
-      .select('id')
-      .eq('id', taskId)
-      .maybeSingle()
-    if (task) continue
+  let continuation: string | undefined
+  do {
+    const listed = await s3.send(new ListObjectsV2Command({
+      Bucket: 'task-results',
+      Prefix: 'results/',
+      ContinuationToken: continuation
+    }))
+    continuation = listed.IsTruncated ? listed.NextContinuationToken : undefined
+    const orphans = (listed.Contents ?? [])
+      .filter((item) => {
+        if (!item.Key || referenced.has(item.Key)) return false
+        const ageMs = item.LastModified ? Date.now() - item.LastModified.getTime() : 0
+        return ageMs > 60 * 60 * 1000
+      })
+      .map((item) => item.Key || '')
+    if (!orphans.length) continue
+    await s3.send(new DeleteObjectsCommand({
+      Bucket: 'task-results',
+      Delete: { Objects: orphans.map((Key) => ({ Key })), Quiet: true }
+    }))
+    console.log(`[维护] 删除任务结果孤儿文件 ${orphans.length} 个`)
+  } while (continuation)
+}
 
-    const { data: files } = await storage
-      .from('task-results')
-      .list(`results/${taskId}`, { limit: 1000 })
-    const paths = (files ?? []).map((file) => `results/${taskId}/${file.name}`)
-    if (paths.length) {
-      const { error: removeError } = await storage.from('task-results').remove(paths)
-      if (removeError) {
-        console.error(`[维护] 删除孤儿目录 ${taskId} 失败:`, removeError)
-      }
+async function cleanupOrphanReferenceFiles(): Promise<void> {
+  const referenced = new Set<string>()
+  const { data: tasks, error } = await supabase
+    .from('tasks')
+    .select('subtemplate_reference_images, product_images')
+  if (error) {
+    console.error('[维护] 读取参考图引用失败:', error)
+    return
+  }
+  for (const row of tasks ?? []) {
+    const values = [
+      ...Object.values((row.subtemplate_reference_images ?? {}) as Record<string, string>),
+      ...((row.product_images ?? []) as string[])
+    ]
+    for (const value of values) {
+      const path = referenceStoragePath(value)
+      if (path) referenced.add(path)
     }
   }
+
+  let continuation: string | undefined
+  do {
+    const listed = await s3.send(new ListObjectsV2Command({
+      Bucket: 'task-references',
+      ContinuationToken: continuation
+    }))
+    continuation = listed.IsTruncated ? listed.NextContinuationToken : undefined
+    const orphans = (listed.Contents ?? [])
+      .filter((item) => {
+        if (!item.Key || referenced.has(item.Key)) return false
+        const ageMs = item.LastModified ? Date.now() - item.LastModified.getTime() : 0
+        return ageMs > 60 * 60 * 1000
+      })
+      .map((item) => item.Key || '')
+    if (!orphans.length) continue
+    await s3.send(new DeleteObjectsCommand({
+      Bucket: 'task-references',
+      Delete: { Objects: orphans.map((Key) => ({ Key })), Quiet: true }
+    }))
+    console.log(`[维护] 删除参考图孤儿文件 ${orphans.length} 个`)
+  } while (continuation)
 }
 
 // ---------- 处理单个任务 ----------
@@ -763,6 +826,7 @@ async function handleTask(taskId: string): Promise<void> {
         taskId,
         savedPath,
         thumbnailPath: saved?.thumbnailPath ?? savedPath,
+        downloadBytes: saved?.downloadBytes,
         model: generationModel,
         referenceCount: referenceImages.length,
         subtemplateId: child?.id ?? null,
@@ -1642,7 +1706,8 @@ async function prepareReferenceImages(
     .slice(0, maxImages)
     .map((url) => ({
       sourceUrl: url,
-      fetchUrl: amazonImageVariantUrl(url, maxEdge)
+      fetchUrl: referenceStoragePath(url) ? '' : amazonImageVariantUrl(url, maxEdge),
+      storedPath: referenceStoragePath(url)
     }))
   const prepared: string[] = []
   let totalBytes = 0
@@ -1651,29 +1716,41 @@ async function prepareReferenceImages(
   const results = await allSettledWithConcurrency(
     candidates,
     2,
-    async ({ sourceUrl, fetchUrl }, index) => {
-      if (fetchUrl !== sourceUrl) {
+    async ({ sourceUrl, fetchUrl, storedPath }, index) => {
+      if (!storedPath && fetchUrl !== sourceUrl) {
         console.log(`[task ${taskId}] 使用 Amazon ${maxEdge}px 参考图变体`)
       }
-      const resp = await fetchWithTimeout(fetchUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
-          'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-          'Referer': 'https://www.amazon.com/'
-        }
-      }, 15000)
-      if (!resp.ok) throw new Error(`参考图返回 ${resp.status}`)
+      let buf: Uint8Array
+      let contentType: string
+      if (storedPath) {
+        const object = await s3.send(new GetObjectCommand({
+          Bucket: 'task-references',
+          Key: storedPath
+        }))
+        if (!object.Body) throw new Error('参考图不存在')
+        buf = await object.Body.transformToByteArray()
+        contentType = (object.ContentType || 'image/jpeg').split(';')[0]
+      } else {
+        const resp = await fetchWithTimeout(fetchUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+            'Referer': 'https://www.amazon.com/'
+          }
+        }, 15000)
+        if (!resp.ok) throw new Error(`参考图返回 ${resp.status}`)
 
-      // fetch 只等到响应头，图片响应体也可能无限挂起，必须单独限时读取。
-      const buf = await readBodyWithTimeout(resp, 15000)
+        // fetch 只等到响应头，图片响应体也可能无限挂起，必须单独限时读取。
+        buf = await readBodyWithTimeout(resp, 15000)
+        contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0]
+      }
       if (buf.byteLength > maxImageBytes) {
         throw new Error(`参考图超过 ${Math.round(maxImageBytes / 1024 / 1024)}MB`)
       }
-      const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0]
       if (!contentType.startsWith('image/')) throw new Error('参考图类型无效')
       // 只有成功改写成 Amazon CDN 尺寸变体的 JPEG 才可跳过重编码。
       // 手动 URL、本地上传等普通 JPEG 也必须归一化，避免原图直接进入模型请求。
-      const isAmazonCdnVariant = fetchUrl !== sourceUrl
+      const isAmazonCdnVariant = !storedPath && fetchUrl !== sourceUrl
       if (contentType === 'image/jpeg' && isAmazonCdnVariant) {
         return {
           bytes: buf.byteLength,
@@ -1821,6 +1898,7 @@ interface InsertResultOptions {
   taskId: string
   savedPath: string
   thumbnailPath: string
+  downloadBytes?: Uint8Array
   model: string
   referenceCount: number
   subtemplateId: string | null
@@ -1831,20 +1909,17 @@ interface InsertResultOptions {
 async function storeDownloadBlob(
   resultId: string,
   taskId: string,
-  savedPath: string
+  savedPath: string,
+  bytes: Uint8Array
 ): Promise<void> {
   if (!savedPath.startsWith('neon://task-results/')) return
   try {
-    const path = savedPath.slice('neon://task-results/'.length)
-    const object = await s3.send(new GetObjectCommand({ Bucket: 'task-results', Key: path }))
-    if (!object.Body) return
-    const bytes = await object.Body.transformToByteArray()
     await downloadDb.query(
       `insert into public.task_download_blobs(result_id, task_id, content_type, data)
        values ($1, $2, $3, $4)
        on conflict (result_id) do update
          set content_type = excluded.content_type, data = excluded.data`,
-      [resultId, taskId, object.ContentType || 'image/jpeg', Buffer.from(bytes)]
+      [resultId, taskId, 'image/jpeg', Buffer.from(bytes)]
     )
   } catch (error) {
     console.error(`[task ${taskId}] 保存下载用图片副本失败:`, error)
@@ -1856,6 +1931,7 @@ async function insertResultAndCost(options: InsertResultOptions): Promise<string
     taskId,
     savedPath,
     thumbnailPath,
+    downloadBytes,
     model,
     referenceCount,
     subtemplateId,
@@ -1878,7 +1954,7 @@ async function insertResultAndCost(options: InsertResultOptions): Promise<string
   if (resultInsertError || !insertedResult) {
     throw new Error(`保存结果图记录失败：${resultInsertError?.message ?? '未知'}`)
   }
-  await storeDownloadBlob(insertedResult.id, taskId, savedPath)
+  await storeDownloadBlob(insertedResult.id, taskId, savedPath, downloadBytes ?? new Uint8Array(0))
 
   const amount = calculateGenerationCost(model, referenceCount, outputWidth, outputHeight)
   const { error: costInsertError } = await supabase
@@ -1948,6 +2024,7 @@ async function persistGeminiImageWithFallback(
     taskId,
     savedPath: raw.url,
     thumbnailPath: raw.url,
+    downloadBytes: source,
     model,
     referenceCount,
     subtemplateId,
@@ -1971,6 +2048,7 @@ async function persistGeminiImageWithFallback(
       })
       .eq('id', resultId)
     if (updateError) throw updateError
+    await storeDownloadBlob(resultId, taskId, normalized.imagePath, normalized.downloadBytes)
 
     const { error: removeError } = await storage
       .from('task-results')
@@ -2117,7 +2195,8 @@ async function saveImageBytesToStorage(
     .getPublicUrl(thumbnailPath)
   return {
     imagePath: urlData.publicUrl,
-    thumbnailPath: thumbnailError ? urlData.publicUrl : thumbnailUrlData.publicUrl
+    thumbnailPath: thumbnailError ? urlData.publicUrl : thumbnailUrlData.publicUrl,
+    downloadBytes: encoded
   }
 }
 

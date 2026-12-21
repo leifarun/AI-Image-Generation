@@ -7,7 +7,6 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
-import JSZip from 'jszip'
 import { Pool } from 'pg'
 import { processQueue } from './worker'
 
@@ -47,7 +46,6 @@ app.get('/health', (c) => c.json({ ok: true, service: 'neon-api' }))
 
 async function authenticate(request: Request): Promise<{ userId: string; profileId: string }> {
   const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '').trim()
-    || new URL(request.url).searchParams.get('token')?.trim()
   if (!token) throw new Response('Unauthorized', { status: 401 })
   const verified = await jwtVerify(token, jwks, { issuer }).catch(() => null)
   const userId = typeof verified?.payload.sub === 'string' ? verified.payload.sub : ''
@@ -77,6 +75,25 @@ async function consumeTicket(ticket: string, purpose: 'sign' | 'download' | 'tas
     paths: unknown[] | null
     task_id: string | null
   }
+}
+
+async function consumeWakeTicket(ticket: string): Promise<string> {
+  if (!/^[0-9a-f-]{36}$/i.test(ticket)) throw new Response('Invalid ticket', { status: 401 })
+  const result = await pool.query(
+    `update public.storage_access_tickets t
+        set used_at = now()
+      from public.profiles p
+      where t.ticket = $1
+        and t.purpose = 'wake'
+        and t.used_at is null
+        and t.expires_at > now()
+        and p.auth_user_id = t.auth_user_id
+        and p.status = 'active'
+      returning t.auth_user_id`,
+    [ticket]
+  )
+  if (!result.rows[0]) throw new Response('Ticket expired', { status: 401 })
+  return String(result.rows[0].auth_user_id)
 }
 
 function cleanPath(value: unknown): string {
@@ -116,22 +133,11 @@ app.put('/storage/upload', async (c) => {
 
 async function signDownloads(c: Context) {
   try {
-    const ticket = c.req.method === 'GET' ? c.req.query('ticket') || '' : ''
-    const body = ticket
-      ? await consumeTicket(ticket, 'sign')
-      : c.req.method === 'GET'
-        ? {
-            bucket: c.req.query('bucket'),
-            paths: JSON.parse(c.req.query('paths') || '[]') as unknown[],
-            expiresIn: Number(c.req.query('expiresIn') || 3600)
-          }
-        : await authenticate(c.req.raw).then(async () =>
-            await c.req.json<{ bucket?: string; paths?: unknown[]; expiresIn?: number }>()
-          )
-    const bucket = body.bucket || ''
+    const access = await consumeTicket(c.req.query('ticket') || '', 'sign')
+    const bucket = access.bucket || ''
     if (!allowedBuckets.has(bucket)) return c.json({ error: '不允许访问该存储桶' }, 400)
-    const paths = (body.paths || []).slice(0, 200).map(cleanPath)
-    const expiresIn = Math.max(60, Math.min(Number((body as { expiresIn?: number }).expiresIn || 3600), 7 * 24 * 3600))
+    const paths = (access.paths || []).slice(0, 200).map(cleanPath)
+    const expiresIn = 3600
     const urls = await Promise.all(paths.map((Key) => getSignedUrl(
       s3,
       new GetObjectCommand({ Bucket: bucket, Key }),
@@ -153,91 +159,14 @@ async function signDownloads(c: Context) {
 }
 
 app.get('/storage/sign-download', signDownloads)
-app.post('/storage/sign-download', signDownloads)
-
-app.get('/storage/task-zip', async (c) => {
-  try {
-    const access = await consumeTicket(c.req.query('ticket') || '', 'task_zip')
-    const taskId = access.task_id || ''
-    const rows = await pool.query(
-      `select image_path from public.task_results
-        where task_id = $1 and status = 'succeeded'
-          and image_path like 'neon://task-results/%'
-        order by created_at`,
-      [taskId]
-    )
-    if (!rows.rows.length) return c.json({ error: '暂无可下载图片' }, 404)
-    const zip = new JSZip()
-    for (let index = 0; index < rows.rows.length; index++) {
-      const path = String(rows.rows[index].image_path).slice('neon://task-results/'.length)
-      const object = await s3.send(new GetObjectCommand({ Bucket: 'task-results', Key: path }))
-      if (!object.Body) continue
-      const bytes = await object.Body.transformToByteArray()
-      const extension = path.toLowerCase().endsWith('.png') ? 'png' : 'jpg'
-      zip.file(`image-${String(index + 1).padStart(2, '0')}.${extension}`, bytes)
-    }
-    const archive = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })
-    const archiveBody = archive.buffer.slice(
-      archive.byteOffset,
-      archive.byteOffset + archive.byteLength
-    ) as ArrayBuffer
-    return new Response(archiveBody, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="task-${taskId}-images.zip"`,
-        'Content-Length': String(archive.byteLength),
-        'Cache-Control': 'private, no-store'
-      }
-    })
-  } catch (error) {
-    if (error instanceof Response) return error
-    console.error('[storage/task-zip]', error)
-    return c.json({ error: '任务图片打包失败' }, 500)
-  }
-})
-
-app.get('/storage/download', async (c) => {
-  try {
-    let bucket = c.req.query('bucket') || ''
-    let path = cleanPath(c.req.query('path'))
-    const ticket = c.req.query('ticket') || ''
-    if (ticket) {
-      const access = await consumeTicket(ticket, 'download')
-      bucket = access.bucket || ''
-      path = cleanPath(access.paths?.[0])
-    } else {
-      await authenticate(c.req.raw)
-    }
-    if (!allowedBuckets.has(bucket)) return c.json({ error: '不允许访问该存储桶' }, 400)
-    const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: path }))
-    if (!object.Body) return c.json({ error: '图片不存在' }, 404)
-    const bytes = await object.Body.transformToByteArray()
-    const body = bytes.buffer.slice(
-      bytes.byteOffset,
-      bytes.byteOffset + bytes.byteLength
-    ) as ArrayBuffer
-    return new Response(body, {
-      status: 200,
-      headers: {
-        'Content-Type': object.ContentType || 'application/octet-stream',
-        'Content-Length': String(bytes.byteLength),
-        ...(c.req.query('download') === '1'
-          ? { 'Content-Disposition': `attachment; filename="${path.split('/').pop() || 'image'}"` }
-          : {}),
-        'Cache-Control': 'private, no-store'
-      }
-    })
-  } catch (error) {
-    if (error instanceof Response) return error
-    console.error('[storage/download]', error)
-    return c.json({ error: '图片下载失败' }, 500)
-  }
-})
 
 async function runWorker(c: Context) {
   try {
-    await authenticate(c.req.raw)
+    if (c.req.method === 'GET') {
+      await consumeWakeTicket(c.req.query('ticket') || '')
+    } else {
+      await authenticate(c.req.raw)
+    }
     const processed = await processQueue()
     return c.json({ ok: true, processed })
   } catch (error) {
