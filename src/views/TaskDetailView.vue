@@ -1534,7 +1534,9 @@ onBeforeUnmount(() => {
             </div>
             <div class="base-info-cell">
               <span class="bi-label">图片数量</span>
-              <span class="bi-value">{{ detail.image_count || subtemplateRows.length }}</span>
+              <span class="bi-value">
+                {{ detail.initial_subtemplate_ids?.length || detail.image_count || subtemplateRows.length }}
+              </span>
             </div>
             <div class="base-info-cell">
               <span class="bi-label">图片实际成本</span>

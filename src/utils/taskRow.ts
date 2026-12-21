@@ -15,6 +15,11 @@ export function modelText(row: TaskRow): string {
   return formatDoubaoModelLabel(row.model || row.result_models?.[0])
 }
 
+export function initialImageCount(row: TaskRow): number {
+  const initialCount = row.initial_subtemplate_ids?.length ?? 0
+  return initialCount > 0 ? initialCount : Number(row.image_count ?? 0)
+}
+
 export function productDataSummary(row: TaskRow): string {
   const title = row.product_title?.trim() ?? ''
   const brand = row.brand_name?.trim() ?? ''

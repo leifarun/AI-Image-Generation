@@ -241,7 +241,10 @@ onMounted(loadDetail)
                   <span v-else>—</span>
                 </strong>
               </div>
-              <div class="base-cell"><span>图片数量</span><strong>{{ detail.image_count || 0 }}</strong></div>
+              <div class="base-cell">
+                <span>图片数量</span>
+                <strong>{{ detail.initial_subtemplate_ids?.length || detail.image_count || 0 }}</strong>
+              </div>
               <div class="base-cell"><span>图片实际成本</span><strong>{{ formatMoney(Number(detail.actual_cost ?? 0)) }}</strong></div>
             </div>
           </section>

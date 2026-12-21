@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskRow } from '@/api/tasks'
-import { avgText, firstGenerationText, firstQueueText } from '@/utils/taskRow'
+import { avgText, firstGenerationText, firstQueueText, initialImageCount } from '@/utils/taskRow'
 
 function task(overrides: Partial<TaskRow>): TaskRow {
   return {
@@ -39,5 +39,13 @@ describe('task timing definitions', () => {
     expect(firstQueueText(row)).toBe('10分0秒')
     expect(firstGenerationText(row)).toBe('1分0秒')
     expect(avgText(row)).toBe('15秒')
+  })
+
+  it('keeps the initially created image count after more images are added', () => {
+    const row = task({
+      image_count: 5,
+      initial_subtemplate_ids: ['a', 'b']
+    })
+    expect(initialImageCount(row)).toBe(2)
   })
 })
