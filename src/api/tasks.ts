@@ -288,32 +288,19 @@ export async function fetchTaskDetail(id: string): Promise<
   }
 > {
   const supabase = requireSupabase()
+  const { data, error } = await supabase.rpc('get_task_detail', { p_task_id: id })
+  if (error || !data) throw new Error(error?.message || '任务不存在')
 
-  const { data, error } = await supabase
-    .from('task_view')
-    .select('*')
-    .eq('id', id)
-    .single()
-  if (error) throw new Error(error.message)
-
-  const { data: results, error: resError } = await supabase
-    .from('task_results')
-    .select('id, image_path, thumbnail_path, model, reference_count, subtemplate_id, status, error_message')
-    .eq('task_id', id)
-    .order('created_at', { ascending: true })
-  if (resError) throw new Error(resError.message)
-
-  const { data: costEvents, error: costError } = await supabase
-    .from('task_cost_events')
-    .select('id, subtemplate_id, model, reference_count, amount, created_at')
-    .eq('task_id', id)
-    .order('created_at', { ascending: true })
-  if (costError) throw new Error(costError.message)
+  const payload = data as {
+    task: TaskRow
+    results: TaskResultRow[] | null
+    cost_events: TaskCostEvent[] | null
+  }
 
   return {
-    ...(data as unknown as TaskRow),
-    results: (results ?? []) as TaskResultRow[],
-    cost_events: (costEvents ?? []) as TaskCostEvent[]
+    ...payload.task,
+    results: payload.results ?? [],
+    cost_events: payload.cost_events ?? []
   }
 }
 

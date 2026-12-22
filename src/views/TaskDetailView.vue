@@ -107,6 +107,7 @@ const isCreate = computed(
   () => isProductCreate.value
 )
 const taskId = computed(() => (isCreate.value ? 'new' : String(route.params.id ?? '')))
+const TASK_POLL_INTERVAL_MS = 12_000
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -678,11 +679,15 @@ function scheduleTaskPoll() {
   if (isCreate.value || !hasPendingSubtemplate.value) return
   taskPollTimer = setTimeout(() => {
     void refreshDetailSilently()
-  }, 6000)
+  }, TASK_POLL_INTERVAL_MS)
 }
 
 async function refreshDetailSilently() {
   if (isCreate.value || detailRefreshInFlight) return
+  if (typeof document !== 'undefined' && document.hidden) {
+    scheduleTaskPoll()
+    return
+  }
   detailRefreshInFlight = true
   const preserveProductEdits = productDirty.value
   try {
@@ -696,6 +701,12 @@ async function refreshDetailSilently() {
   } finally {
     detailRefreshInFlight = false
     scheduleTaskPoll()
+  }
+}
+
+function handleDocumentVisibility() {
+  if (!document.hidden && !isCreate.value && hasPendingSubtemplate.value) {
+    void refreshDetailSilently()
   }
 }
 
@@ -1316,9 +1327,11 @@ onMounted(() => {
     stickyResizeObserver = new ResizeObserver(() => updateStickyOffsets())
     if (workspaceRef.value) stickyResizeObserver.observe(workspaceRef.value)
   }
+  document.addEventListener('visibilitychange', handleDocumentVisibility)
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleDocumentVisibility)
   if (resizeHintTimer) clearTimeout(resizeHintTimer)
   if (taskPollTimer) clearTimeout(taskPollTimer)
   stickyResizeObserver?.disconnect()

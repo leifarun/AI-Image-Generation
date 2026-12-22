@@ -9,6 +9,8 @@ export const DEFAULT_PUBLIC_APP_SETTINGS: PublicAppSettings = {
 }
 
 const PUBLIC_APP_SETTINGS_CACHE_KEY = 'app-public-settings-v1'
+const PUBLIC_APP_SETTINGS_CACHE_AT_KEY = 'app-public-settings-v1-at'
+const PUBLIC_SETTINGS_CACHE_TTL_MS = 6 * 60 * 60 * 1000
 
 export const useAppStore = defineStore('app', () => {
   const publicSettings = ref<PublicAppSettings>(
@@ -22,7 +24,15 @@ export const useAppStore = defineStore('app', () => {
     () => Number(publicSettings.value.relogin_timeout_hours || DEFAULT_PUBLIC_APP_SETTINGS.relogin_timeout_hours)
   )
 
-  async function loadPublicSettings(): Promise<void> {
+  async function loadPublicSettings(force = false): Promise<void> {
+    const cached = readCachedPublicSettings()
+    const cachedAt = Number(localStorage.getItem(PUBLIC_APP_SETTINGS_CACHE_AT_KEY) || 0)
+    if (!force && cached && cachedAt > 0 && Date.now() - cachedAt < PUBLIC_SETTINGS_CACHE_TTL_MS) {
+      publicSettings.value = cached
+      applyTabTitle()
+      applyFavicon()
+      return
+    }
     try {
       const settings = await fetchPublicAppSettings()
       publicSettings.value = settings
@@ -115,6 +125,7 @@ function readCachedPublicSettings(): PublicAppSettings | null {
 function writeCachedPublicSettings(settings: PublicAppSettings): void {
   try {
     localStorage.setItem(PUBLIC_APP_SETTINGS_CACHE_KEY, JSON.stringify(settings))
+    localStorage.setItem(PUBLIC_APP_SETTINGS_CACHE_AT_KEY, String(Date.now()))
   } catch {
     // 隐私模式或配额不足时忽略缓存，不影响线上配置。
   }

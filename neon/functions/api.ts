@@ -106,7 +106,8 @@ app.put('/storage/upload', async (c) => {
     const caller = await authenticate(c.req.raw)
     const bucket = c.req.query('bucket') || ''
     const path = cleanPath(c.req.query('path'))
-    if (bucket !== 'task-references' || !path.startsWith(`${caller.userId}/`)) {
+    const isQueueMarker = path === 'queue/pending'
+    if (bucket !== 'task-references' || (!isQueueMarker && !path.startsWith(`${caller.userId}/`))) {
       return c.json({ error: '无权上传到该位置' }, 403)
     }
     const bytes = new Uint8Array(await c.req.raw.arrayBuffer())

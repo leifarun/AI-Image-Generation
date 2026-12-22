@@ -65,7 +65,7 @@ async function save() {
       }
     }
     await saveSystemManagementSettings(settings)
-    await appStore.loadPublicSettings()
+    await appStore.loadPublicSettings(true)
     appStore.applyTabTitle('系统设置')
     ElMessage.success('系统设置已保存')
   } catch (e) {

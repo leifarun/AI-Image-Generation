@@ -122,12 +122,56 @@ const s3 = new S3Client({
   }
 })
 
+const QUEUE_MARKER_BUCKET = 'task-references'
+const QUEUE_MARKER_KEY = 'queue/pending'
+
 const downloadDb = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 2,
   ssl: { rejectUnauthorized: false }
 })
 attachDatabasePool(downloadDb)
+
+async function hasQueueMarker(): Promise<boolean> {
+  try {
+    const listed = await s3.send(new ListObjectsV2Command({
+      Bucket: QUEUE_MARKER_BUCKET,
+      Prefix: QUEUE_MARKER_KEY,
+      MaxKeys: 1
+    }))
+    return Boolean(listed.Contents?.some((item) => item.Key === QUEUE_MARKER_KEY))
+  } catch (error) {
+    console.error('[队列标记] 读取失败:', error)
+    return false
+  }
+}
+
+async function clearQueueMarker(): Promise<void> {
+  try {
+    await s3.send(new DeleteObjectsCommand({
+      Bucket: QUEUE_MARKER_BUCKET,
+      Delete: { Objects: [{ Key: QUEUE_MARKER_KEY }], Quiet: true }
+    }))
+  } catch (error) {
+    console.error('[队列标记] 删除失败:', error)
+  }
+}
+
+async function clearQueueMarkerIfIdle(): Promise<void> {
+  const { data, error } = await supabase
+    .from('tasks')
+    .select('id')
+    .in('status', ['pending_fetch', 'fetching', 'queued', 'generating'])
+    .limit(1)
+  if (error) {
+    console.error('[队列标记] 检查活动任务失败:', error)
+    return
+  }
+  if (!data?.length) {
+    await clearQueueMarker()
+    console.log('[队列标记] 队列空闲，已清除')
+  }
+}
 
 /** 为原 process-task 代码提供与 Supabase Storage 相同的局部 API。 */
 const storage = {
@@ -235,35 +279,38 @@ interface RuntimeSettings {
 
 // ---------- 队列处理 ----------
 export async function processQueue(): Promise<number> {
-  let processed = 0
+  if (!(await hasQueueMarker())) {
+    console.log('[队列标记] 不存在，跳过数据库查询')
+    return 0
+  }
+  console.log('[队列标记] 存在，进入 Worker 调度')
 
-  // 每日维护：清理超期任务及其结果图文件，并回收孤儿文件。
-  await maybeRunMaintenance()
-
-  // 0. 自愈：把"生成中超时"的任务重置回排队（防止僵尸任务）
-  await healStuckTasks()
-
-  // 每轮只处理 1 个任务：多图任务逐张生成，避免单次调用超时
-  for (let i = 0; i < 1; i++) {
-    // 1. 原子领取一个排队中的任务（置为 generating）
-    const { data: taskId, error: claimError } = await supabase.rpc('claim_next_task')
-    if (claimError) {
-      console.error('claim_next_task error:', claimError)
-      break
-    }
-    if (!taskId) break // 没有可领取的任务（队列空或并发已满）
-
-    try {
-      await handleTask(taskId)
-    } catch (e) {
-      // 处理中途崩溃 → 记录重试次数，达到上限后标记失败，避免无限重试
-      console.error('handleTask 异常，重置任务', taskId, e)
-      await requeueOrFailTask(taskId, `处理中断：${String(e).slice(0, 200)}`)
-    }
-    processed++
+  const { data: tick, error: tickError } = await supabase.rpc('worker_tick')
+  if (tickError || !tick) {
+    console.error('worker_tick error:', tickError)
+    return 0
   }
 
-  return processed
+  const payload = tick as unknown as {
+    task_id: string | null
+    maintenance_due: boolean
+  }
+  if (payload.maintenance_due) await runMaintenance()
+
+  const taskId = payload.task_id
+  if (!taskId) {
+    await clearQueueMarkerIfIdle()
+    return 0
+  }
+
+  try {
+    await handleTask(taskId)
+  } catch (e) {
+    console.error('handleTask 异常，重置任务', taskId, e)
+    await requeueOrFailTask(taskId, `处理中断：${String(e).slice(0, 200)}`)
+  }
+  await clearQueueMarkerIfIdle()
+  return 1
 }
 
 // 记录一次失败并决定是重新排队还是最终失败；重试超过上限后不再自动排队。
@@ -285,35 +332,10 @@ async function requeueOrFailTask(taskId: string, message: string): Promise<void>
   }
 }
 
-// 自愈：把超过 Edge Function 硬时限仍停在 generating 的任务重置回 queued。
-// 当前项目按 150 秒平台硬上限运行，165 秒后视为进程已被平台终止。
-async function healStuckTasks(): Promise<void> {
-  const cutoff = new Date(Date.now() - 165_000).toISOString()
-  const { data: stuck, error } = await supabase
-    .from('tasks')
-    .select('id')
-    .eq('status', 'generating')
-    .lt('updated_at', cutoff)
-  if (error) {
-    console.error('[自愈] 读取卡死任务失败:', error)
-    return
-  }
-  for (const task of stuck ?? []) {
-    await requeueOrFailTask(task.id, '生成超时，已自动重新排队')
-  }
-}
-
 // 每天最多执行一次的维护：清理超期任务 + 回收孤儿结果图文件。
-async function maybeRunMaintenance(): Promise<void> {
+async function runMaintenance(): Promise<void> {
   try {
     const today = new Date().toISOString().slice(0, 10)
-    const { data: lastCleanup } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'last_cleanup_date')
-      .maybeSingle()
-    if (lastCleanup?.value === today) return
-
     const days = await readAutoDeleteDays()
     await cleanupExpiredTasks(days)
     await cleanupOrphanResultFiles()
@@ -465,7 +487,7 @@ async function cleanupOrphanReferenceFiles(): Promise<void> {
     continuation = listed.IsTruncated ? listed.NextContinuationToken : undefined
     const orphans = (listed.Contents ?? [])
       .filter((item) => {
-        if (!item.Key || referenced.has(item.Key)) return false
+        if (!item.Key || item.Key === QUEUE_MARKER_KEY || referenced.has(item.Key)) return false
         const ageMs = item.LastModified ? Date.now() - item.LastModified.getTime() : 0
         return ageMs > 60 * 60 * 1000
       })
@@ -536,14 +558,21 @@ async function handleTask(taskId: string): Promise<void> {
     t.subtemplate_reference_images && typeof t.subtemplate_reference_images === 'object'
       ? t.subtemplate_reference_images
       : {}
-  const subtemplates: Array<{ id: string; name: string; content: string }> = []
-  for (const id of subtemplateIds) {
-    const { data: sub } = await supabase
+  let subtemplates: Array<{ id: string; name: string; content: string }> = []
+  if (subtemplateIds.length) {
+    const { data: rows } = await supabase
       .from('sop_templates')
       .select('id, name, content')
-      .eq('id', id)
-      .maybeSingle()
-    if (sub?.content) subtemplates.push(sub)
+      .in('id', subtemplateIds)
+    const byId = new Map(
+      ((rows ?? []) as Array<{ id: string; name: string; content: string }>)
+        .map((row) => [row.id, row])
+    )
+    subtemplates = subtemplateIds
+      .map((id) => byId.get(id))
+      .filter((row): row is { id: string; name: string; content: string } =>
+        Boolean(row?.content)
+      )
   }
 
   // 3. 如果还没有资料，先尝试抓取
