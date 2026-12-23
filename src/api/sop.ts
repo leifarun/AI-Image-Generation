@@ -4,6 +4,10 @@ const TEMPLATE_CACHE_TTL_MS = 30 * 60 * 1000
 const ACTIVE_TEMPLATE_CACHE_KEY = 'aipic-templates-active-v1'
 const ALL_TEMPLATE_CACHE_KEY = 'aipic-templates-all-v1'
 
+export interface TemplateFetchOptions {
+  force?: boolean
+}
+
 export interface SopTemplateRow {
   id: string
   name: string
@@ -59,10 +63,20 @@ function clearTemplateCaches(): void {
   }
 }
 
+function removeTemplateCache(key: string): void {
+  try {
+    sessionStorage.removeItem(key)
+  } catch {
+    // 忽略隐私模式错误
+  }
+}
+
 /** 拉取启用的模板（新建任务下拉用，运营也能读） */
-export async function fetchActiveTemplates(): Promise<SopTemplateRow[]> {
-  const cached = readTemplateCache(ACTIVE_TEMPLATE_CACHE_KEY)
-  if (cached) return cached
+export async function fetchActiveTemplates(
+  options: TemplateFetchOptions = {}
+): Promise<SopTemplateRow[]> {
+  const cached = options.force ? null : readTemplateCache(ACTIVE_TEMPLATE_CACHE_KEY)
+  if (cached?.length) return cached
   const supabase = requireSupabase()
   const { data, error } = await supabase
     .from('sop_templates')
@@ -71,14 +85,17 @@ export async function fetchActiveTemplates(): Promise<SopTemplateRow[]> {
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
   const rows = (data ?? []) as SopTemplateRow[]
-  writeTemplateCache(ACTIVE_TEMPLATE_CACHE_KEY, rows)
+  if (rows.length) writeTemplateCache(ACTIVE_TEMPLATE_CACHE_KEY, rows)
+  else removeTemplateCache(ACTIVE_TEMPLATE_CACHE_KEY)
   return rows
 }
 
 /** 拉取全部模板（管理员管理页用） */
-export async function fetchAllTemplates(): Promise<SopTemplateRow[]> {
-  const cached = readTemplateCache(ALL_TEMPLATE_CACHE_KEY)
-  if (cached) return cached
+export async function fetchAllTemplates(
+  options: TemplateFetchOptions = {}
+): Promise<SopTemplateRow[]> {
+  const cached = options.force ? null : readTemplateCache(ALL_TEMPLATE_CACHE_KEY)
+  if (cached?.length) return cached
   const supabase = requireSupabase()
   const { data, error } = await supabase
     .from('sop_templates')
@@ -86,7 +103,8 @@ export async function fetchAllTemplates(): Promise<SopTemplateRow[]> {
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
   const rows = (data ?? []) as SopTemplateRow[]
-  writeTemplateCache(ALL_TEMPLATE_CACHE_KEY, rows)
+  if (rows.length) writeTemplateCache(ALL_TEMPLATE_CACHE_KEY, rows)
+  else removeTemplateCache(ALL_TEMPLATE_CACHE_KEY)
   return rows
 }
 

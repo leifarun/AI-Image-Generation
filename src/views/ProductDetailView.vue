@@ -97,7 +97,7 @@ async function loadDetail() {
   try {
     const [result, activeTemplates] = await Promise.all([
       fetchTaskDetail(taskId.value),
-      fetchActiveTemplates()
+      fetchActiveTemplates({ force: true })
     ])
     detail.value = result
     templates.value = activeTemplates

@@ -44,6 +44,10 @@ import {
 } from '@/utils/datetime'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { assemblePrompt } from '@/utils/prompt'
+import {
+  buildDetailSubtemplateRows,
+  type SubtemplateDisplayRow
+} from '@/utils/subtemplateRows'
 import { productOverallStatus, productProgress, projectStatus } from '@/utils/projectStatus'
 import { getResultOriginalPath, getResultThumbnailPath } from '@/utils/taskImage'
 import AssembledPromptDialog from '@/views/tasks/AssembledPromptDialog.vue'
@@ -70,11 +74,7 @@ interface DetailResult {
   error_message: string | null
 }
 
-interface SubtemplateRow {
-  key: string
-  id: string | null
-  name: string
-}
+type SubtemplateRow = SubtemplateDisplayRow
 
 interface OverviewItem {
   row: SubtemplateRow
@@ -219,39 +219,7 @@ const subtemplateRows = computed<SubtemplateRow[]>(() => {
     }))
   }
   if (!detail.value) return []
-  const requestedTypes = detail.value.requested_asset_types?.length
-    ? detail.value.requested_asset_types
-    : (['image'] as AssetType[])
-  if (!requestedTypes.includes('image')) return []
-  // 详情页展示母模板下的全部子模板，未参与本任务的子模板也保留为空行
-  const parentId = detail.value.template_id
-  const children = parentId
-    ? templates.value
-        .filter((item) => item.parent_id === parentId)
-        .sort((a, b) => a.sort_order - b.sort_order)
-    : []
-  if (children.length) {
-    const rows: SubtemplateRow[] = children.map((child) => ({
-      key: child.id,
-      id: child.id,
-      name: child.name
-    }))
-    // 兼容历史任务：若选中了不属于当前母模板的子模板，也补成行
-    const known = new Set(rows.map((row) => row.id))
-    for (const id of detail.value.subtemplate_ids ?? []) {
-      if (known.has(id)) continue
-      const tpl = templates.value.find((item) => item.id === id)
-      rows.push({ key: id, id, name: tpl?.name ?? '子模板' })
-      known.add(id)
-    }
-    return rows
-  }
-  const count = Math.max(1, detail.value.image_count ?? 0)
-  return Array.from({ length: count }, (_, index) => ({
-    key: `__image_${index + 1}`,
-    id: null,
-    name: `图${index + 1}`
-  }))
+  return buildDetailSubtemplateRows(detail.value, templates.value)
 })
 
 const selectedSubtemplateIds = computed(() =>
@@ -641,7 +609,7 @@ async function resolveDetailResultUrls(taskDetail: NonNullable<typeof detail.val
 async function initializeDetail() {
   const [taskDetail, allTemplates, marketplaces] = await Promise.all([
     fetchTaskDetail(taskId.value),
-    fetchAllTemplates(),
+    fetchAllTemplates({ force: true }),
     fetchSupportedMarketplaces().catch(() => [] as string[])
   ])
   detail.value = taskDetail
