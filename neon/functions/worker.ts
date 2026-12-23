@@ -563,17 +563,24 @@ async function handleTask(taskId: string): Promise<void> {
   console.log(`[task ${taskId}] 使用豆包模型: ${doubaoModel}`)
 
   // 2.1 单独读模板内容
-  let templateContent: string | null = null
+  let templateContent = ''
   let templateCompliance = ''
-  if (t.template_id) {
-    const { data: tpl } = await supabase
-      .from('sop_templates')
-      .select('content, compliance_redlines')
-      .eq('id', t.template_id)
-      .single()
-    templateContent = tpl?.content ?? null
-    templateCompliance = tpl?.compliance_redlines ?? ''
+  if (!t.template_id) {
+    await failTask(taskId, '指令模板不存在或内容为空，任务已终止')
+    return
   }
+  const { data: tpl, error: templateError } = await supabase
+    .from('sop_templates')
+    .select('content, compliance_redlines')
+    .eq('id', t.template_id)
+    .single()
+  if (templateError || !tpl?.content?.trim()) {
+    console.error(`[task ${taskId}] 指令模板缺失或为空:`, templateError)
+    await failTask(taskId, '指令模板不存在或内容为空，任务已终止')
+    return
+  }
+  templateContent = tpl.content
+  templateCompliance = tpl.compliance_redlines ?? ''
 
   // 读取本次勾选的子模板（按顺序），支持母模板 + 子模板组合
   const subtemplateIds = Array.isArray(t.subtemplate_ids)
@@ -606,6 +613,10 @@ async function handleTask(taskId: string): Promise<void> {
       .filter((row): row is { id: string; name: string; content: string } =>
         Boolean(row?.content)
       )
+  }
+  if (subtemplateIds.length && subtemplates.length !== subtemplateIds.length) {
+    await failTask(taskId, '所选子模板不存在或内容为空，任务已终止')
+    return
   }
 
   // 3. 如果还没有资料，先尝试抓取
@@ -1101,7 +1112,7 @@ function roundCost(value: number): number {
 
 // ---------- 组装指令（纯占位符替换，结构完全由模板决定） ----------
 function assemblePrompt(
-  template: string | null,
+  template: string,
   ctx: {
     title: string
     brand_name: string
@@ -1117,6 +1128,9 @@ function assemblePrompt(
     correction_image?: string
   }
 ): string {
+  if (!template.trim()) {
+    throw new Error('指令模板内容为空，已停止生成')
+  }
   const imageText = (ctx.images || []).filter(Boolean).join('\n')
   const bulletText = (ctx.bullets || []).length
     ? ctx.bullets.map((b, i) => `${i + 1}. ${b}`).join('\n')
@@ -1142,10 +1156,6 @@ function assemblePrompt(
     '纠正参考图': ctx.correction_image ?? '',
     'ASIN': ctx.asin,
     '站点': ctx.marketplace
-  }
-
-  if (!template) {
-    return `请根据以下竞品资料生成营销图：\n\n【竞品标题】\n${ctx.title || '（无）'}\n\n【竞品品牌名】\n${ctx.brand_name || '（无）'}\n\n【竞品五点描述】\n${bulletText || '（无）'}\n\n【竞品卖点补充】\n${sellingText || '（无）'}\n\n【违禁词合规红线】\n${complianceText || '（无）'}`
   }
 
   const variablePattern = /\{\{(图片数量|竞品图片|竞品标题|竞品品牌名|竞品五点描述|竞品卖点补充|竞品资料|子模板内容|指定子模版|指定子模板|违禁词合规红线|自定义要求|纠正参考图|ASIN|站点)\}\}/g

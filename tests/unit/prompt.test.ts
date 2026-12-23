@@ -23,11 +23,9 @@ describe('指令组装', () => {
     expect(prompt).toBe('标题=商品标题 品牌=品牌 数量=2 站点=US')
   })
 
-  it('空模板时返回可用的兜底文案', () => {
-    const prompt = assemblePrompt(null, baseContext)
-    expect(prompt).toContain('商品标题')
-    expect(prompt).toContain('品牌')
-    expect(prompt).toContain('1. 卖点一')
+  it('空模板时拒绝生成，不再输出通用营销文案', () => {
+    expect(() => assemblePrompt(null, baseContext)).toThrow('指令模板不存在或内容为空')
+    expect(() => assemblePrompt('   ', baseContext)).toThrow('指令模板不存在或内容为空')
   })
 
   it('支持嵌套占位符多轮展开', () => {

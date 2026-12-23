@@ -13,8 +13,11 @@ export interface PromptContext {
   correction_image?: string
 }
 
-/** 与后端 process-task 保持一致的占位符替换逻辑。 */
+/** 与后端 Worker 保持一致的占位符替换逻辑；没有模板时拒绝生成。 */
 export function assemblePrompt(template: string | null, ctx: PromptContext): string {
+  if (!template?.trim()) {
+    throw new Error('指令模板不存在或内容为空，无法生成')
+  }
   const imageText = ctx.images.filter(Boolean).join('\n')
   const bulletText = ctx.bullets.length
     ? ctx.bullets.map((item, index) => `${index + 1}. ${item}`).join('\n')
@@ -39,10 +42,6 @@ export function assemblePrompt(template: string | null, ctx: PromptContext): str
     '纠正参考图': ctx.correction_image ?? '',
     'ASIN': ctx.asin,
     '站点': ctx.marketplace
-  }
-
-  if (!template) {
-    return `请根据以下竞品资料生成营销图：\n\n【竞品标题】\n${ctx.title || '（无）'}\n\n【竞品品牌名】\n${ctx.brand_name || '（无）'}\n\n【竞品五点描述】\n${bulletText || '（无）'}\n\n【竞品卖点补充】\n${sellingText || '（无）'}\n\n【违禁词合规红线】\n${complianceText || '（无）'}`
   }
 
   const variablePattern = /\{\{(图片数量|竞品图片|竞品标题|竞品品牌名|竞品五点描述|竞品卖点补充|竞品资料|子模板内容|指定子模版|指定子模板|违禁词合规红线|自定义要求|纠正参考图|ASIN|站点)\}\}/g

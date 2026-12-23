@@ -196,6 +196,9 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
   const supabase = requireSupabase()
   const assetTypes = [...new Set(input.asset_types?.length ? input.asset_types : ['image'])]
   const imageRequested = assetTypes.includes('image')
+  if (imageRequested && !input.template_id) {
+    throw new Error('请选择指令模板')
+  }
   const productTitle = input.product_title?.trim() ?? ''
   const brandName = input.brand_name?.trim() ?? ''
   const productBullets = (input.product_bullets ?? []).map((item) => item.trim()).filter(Boolean)

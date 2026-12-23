@@ -925,6 +925,10 @@ function openRowPrompt(row: unknown, index: number): void {
   const parent = detail.value.template_id
     ? templates.value.find((item) => item.id === detail.value!.template_id)
     : null
+  if (!parent?.content?.trim()) {
+    ElMessage.warning('指令模板未加载或内容为空，无法查看 AI 指令')
+    return
+  }
   const child = current.id ? templates.value.find((item) => item.id === current.id) : null
   const note = current.id ? (notes[current.id] ?? '').trim() : ''
   const hasCustomNoteVariable = Boolean(parent?.content?.includes('{{自定义要求}}'))
@@ -942,7 +946,7 @@ function openRowPrompt(row: unknown, index: number): void {
     .map((item) => item.trim())
     .filter(Boolean)
 
-  const promptBase = assemblePrompt(parent?.content ?? null, {
+  const promptBase = assemblePrompt(parent.content, {
     title: productForm.product_title.trim(),
     brand_name: productForm.brand_name.trim(),
     bullets,
