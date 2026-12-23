@@ -15,7 +15,7 @@ import { fetchActiveTemplates, type SopTemplateRow } from '@/api/sop'
 import { formatMarketplaceLabel } from '@/constants/marketplace'
 import { formatMoney } from '@/constants/pricing'
 import { formatDate } from '@/utils/datetime'
-import { getResultOriginalPath, getResultThumbnailPath } from '@/utils/taskImage'
+import { buildProductImageOverview } from '@/utils/productImageOverview'
 import {
   productOverallStatus,
   productProgress,
@@ -42,51 +42,24 @@ const requestedAssetTypes = computed<AssetType[]>(() => {
   return types?.length ? types : ['image']
 })
 const imageResults = computed(() => detail.value?.results ?? [])
-const failedImageCount = computed(
-  () => (detail.value?.results ?? []).filter((item) => item.status === 'failed').length
-)
-const imageOverviewItems = computed(() => {
-  if (!detail.value || !requestedAssetTypes.value.includes('image')) return []
-  const parentId = detail.value.template_id
-  const children = parentId
-    ? templates.value
-        .filter((item) => item.parent_id === parentId)
-        .sort((a, b) => a.sort_order - b.sort_order)
-    : []
-  const rows: Array<{ id: string | null; name: string }> = children.length
-    ? children.map((child) => ({ id: child.id, name: child.name }))
-    : Array.from({ length: Math.max(1, detail.value.image_count || 0) }, (_, index) => ({
-        id: null,
-        name: `图${index + 1}`
-      }))
-  const known = new Set(rows.map((row) => row.id).filter(Boolean))
-  for (const id of detail.value.subtemplate_ids ?? []) {
-    if (known.has(id)) continue
-    rows.push({ id, name: templates.value.find((item) => item.id === id)?.name ?? '子模板' })
-    known.add(id)
+const imageOverview = computed(() => {
+  if (!detail.value || !requestedAssetTypes.value.includes('image')) {
+    return { items: [], failedCount: 0 }
   }
-  return rows.map((row, index) => {
-    const result =
-      imageResults.value.find((item) => row.id && item.subtemplate_id === row.id) ??
-      (!row.id ? imageResults.value[index] : undefined) ??
-      (imageResults.value[index] && !imageResults.value[index].subtemplate_id
-        ? imageResults.value[index]
-        : undefined)
-    const thumbnailPath =
-      result?.status === 'succeeded' ? getResultThumbnailPath(result) : null
-    return {
-      key: row.id ?? `__image_${index + 1}`,
-      name: row.name,
-      url: result && thumbnailPath ? imageUrls.value[result.id] ?? '' : '',
-      originalPath:
-        result?.status === 'succeeded' ? getResultOriginalPath(result) ?? '' : ''
-    }
+  return buildProductImageOverview({
+    selectedSubtemplateIds: detail.value.subtemplate_ids,
+    templates: templates.value,
+    results: imageResults.value
   })
 })
-const imageOverviewUrls = computed(() =>
-  imageOverviewItems.value.map((item) => item.url).filter((url): url is string => Boolean(url))
+const imageOverviewItems = computed(() =>
+  imageOverview.value.items.map((item) => ({
+    ...item,
+    url: imageUrls.value[item.resultId] ?? ''
+  }))
 )
-const imageResultCount = computed(() => imageOverviewUrls.value.length)
+const failedImageCount = computed(() => imageOverview.value.failedCount)
+const imageResultCount = computed(() => imageOverviewItems.value.filter((item) => item.url).length)
 const assetCards = computed(() => [
   {
     type: 'image' as const,
@@ -131,14 +104,16 @@ async function loadDetail() {
     productImageUrls.value = await resolveReferenceImageUrls(
       (result.product_images ?? []).filter(Boolean)
     ).catch(() => result.product_images ?? [])
-    const withThumbnail = (result.results ?? []).filter(
-      (item) => item.status === 'succeeded' && Boolean(getResultThumbnailPath(item))
-    )
+    const withThumbnail = buildProductImageOverview({
+      selectedSubtemplateIds: result.subtemplate_ids,
+      templates: activeTemplates,
+      results: result.results ?? []
+    }).items
     const urls = await resolveTaskResultUrls(
-      withThumbnail.map((item) => getResultThumbnailPath(item) as string)
+      withThumbnail.map((item) => item.thumbnailPath)
     )
     imageUrls.value = Object.fromEntries(
-      withThumbnail.map((item, index) => [item.id, urls[index] ?? ''])
+      withThumbnail.map((item, index) => [item.resultId, urls[index] ?? ''])
     )
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '产品详情加载失败')
