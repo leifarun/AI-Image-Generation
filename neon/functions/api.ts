@@ -106,8 +106,7 @@ app.put('/storage/upload', async (c) => {
     const caller = await authenticate(c.req.raw)
     const bucket = c.req.query('bucket') || ''
     const path = cleanPath(c.req.query('path'))
-    const isQueueMarker = path === 'queue/pending'
-    if (bucket !== 'task-references' || (!isQueueMarker && !path.startsWith(`${caller.userId}/`))) {
+    if (bucket !== 'task-references' || !path.startsWith(`${caller.userId}/`)) {
       return c.json({ error: '无权上传到该位置' }, 403)
     }
     const bytes = new Uint8Array(await c.req.raw.arrayBuffer())
@@ -165,7 +164,8 @@ async function runWorker(c: Context) {
     } else {
       await authenticate(c.req.raw)
     }
-    const processed = await processQueue()
+    // 一次性票据/登录态已证明这是用户主动唤醒；服务端负责补队列标记，避免浏览器预检。
+    const processed = await processQueue({ force: true })
     return c.json({ ok: true, processed })
   } catch (error) {
     if (error instanceof Response) return error
@@ -181,7 +181,8 @@ app.post('/trigger/process', async (c) => {
   const parsed = await parseTriggerDelivery(c.req.raw)
   if (!parsed.ok) return c.text(parsed.error, parsed.error === 'invalid_body' ? 400 : 401)
   try {
-    const processed = await processQueue()
+    // 每小时兜底即使缺少标记也做一次轻量自愈检查，避免唤醒异常导致任务永久滞留。
+    const processed = await processQueue({ scanWithoutMarker: true })
     return c.json({ ok: true, processed })
   } catch (error) {
     console.error('[trigger/process]', error)

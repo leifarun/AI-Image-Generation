@@ -99,14 +99,10 @@ export async function uploadNeonObject(
 }
 
 export async function wakeNeonWorker(): Promise<void> {
-  await uploadNeonObject(
-    'task-references',
-    'queue/pending',
-    new Blob([String(Date.now())], { type: 'application/json' }),
-    'application/json'
-  )
   const { data: ticket, error } = await requireSupabase().rpc('create_worker_wake_ticket')
   if (error || !ticket) throw new Error(error?.message || '创建任务唤醒票据失败')
+  // 使用无自定义请求头的 GET + 一次性票据，避免浏览器 OPTIONS 预检被网关拒绝。
+  // 队列标记由服务端在验票后写入，浏览器不再直接上传 queue/pending。
   const image = new Image()
   image.src = `${requireApiBase()}/run?ticket=${encodeURIComponent(String(ticket))}`
 }

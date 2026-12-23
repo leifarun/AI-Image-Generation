@@ -495,7 +495,7 @@ async function activateSignedUrlCache(supabase: ReturnType<typeof requireSupabas
 }
 
 /**
- * 任务处理中页面的轻量唤醒。后台兜底 Cron 已降为每 2 分钟，
+ * 任务处理中页面的轻量唤醒。后台兜底 Cron 已降为每小时，
  * 页面存在待处理图片时最多每 30 秒补触发一次，任务结束后自动停止。
  */
 export function triggerTaskProcessor(force = false): boolean {

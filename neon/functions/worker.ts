@@ -146,6 +146,23 @@ async function hasQueueMarker(): Promise<boolean> {
   }
 }
 
+async function markQueuePending(): Promise<boolean> {
+  try {
+    await s3.send(new PutObjectCommand({
+      Bucket: QUEUE_MARKER_BUCKET,
+      Key: QUEUE_MARKER_KEY,
+      Body: String(Date.now()),
+      ContentType: 'text/plain',
+      CacheControl: 'no-store'
+    }))
+    console.log('[队列标记] 已由服务端写入')
+    return true
+  } catch (error) {
+    console.error('[队列标记] 写入失败:', error)
+    return false
+  }
+}
+
 async function clearQueueMarker(): Promise<void> {
   try {
     await s3.send(new DeleteObjectsCommand({
@@ -278,12 +295,23 @@ interface RuntimeSettings {
 }
 
 // ---------- 队列处理 ----------
-export async function processQueue(): Promise<number> {
-  if (!(await hasQueueMarker())) {
+export async function processQueue(options: {
+  force?: boolean
+  scanWithoutMarker?: boolean
+} = {}): Promise<number> {
+  let markerPresent = await hasQueueMarker()
+  if (!markerPresent && options.force) {
+    markerPresent = await markQueuePending()
+  }
+  if (!markerPresent && !options.force && !options.scanWithoutMarker) {
     console.log('[队列标记] 不存在，跳过数据库查询')
     return 0
   }
-  console.log('[队列标记] 存在，进入 Worker 调度')
+  console.log(
+    markerPresent
+      ? '[队列标记] 存在，进入 Worker 调度'
+      : '[队列标记] 定时自愈检查，进入 Worker 调度'
+  )
 
   const { data: tick, error: tickError } = await supabase.rpc('worker_tick')
   if (tickError || !tick) {
@@ -299,8 +327,13 @@ export async function processQueue(): Promise<number> {
 
   const taskId = payload.task_id
   if (!taskId) {
-    await clearQueueMarkerIfIdle()
+    if (markerPresent) await clearQueueMarkerIfIdle()
     return 0
+  }
+
+  // 定时自愈发现孤儿任务时补写标记，确保后续多图续跑仍可被兜底调度发现。
+  if (!markerPresent) {
+    markerPresent = await markQueuePending()
   }
 
   try {
@@ -309,7 +342,7 @@ export async function processQueue(): Promise<number> {
     console.error('handleTask 异常，重置任务', taskId, e)
     await requeueOrFailTask(taskId, `处理中断：${String(e).slice(0, 200)}`)
   }
-  await clearQueueMarkerIfIdle()
+  if (markerPresent) await clearQueueMarkerIfIdle()
   return 1
 }
 
