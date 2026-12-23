@@ -586,6 +586,18 @@ async function handleTask(taskId: string): Promise<void> {
   const subtemplateIds = Array.isArray(t.subtemplate_ids)
     ? t.subtemplate_ids.filter((id): id is string => typeof id === 'string' && Boolean(id))
     : []
+  if (!subtemplateIds.length) {
+    const { data: activeChildren } = await supabase
+      .from('sop_templates')
+      .select('id')
+      .eq('parent_id', t.template_id as string)
+      .eq('is_active', true)
+      .limit(1)
+    if (activeChildren?.length) {
+      await failTask(taskId, '当前指令模板包含子模板，但任务未选择任何要生成的图片')
+      return
+    }
+  }
   const subtemplateNotes: Record<string, string> =
     t.subtemplate_notes && typeof t.subtemplate_notes === 'object'
       ? t.subtemplate_notes

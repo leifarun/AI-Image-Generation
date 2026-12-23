@@ -508,7 +508,7 @@ async function initializeCreate() {
   detail.value = null
   resultUrls.value = {}
   createForm.asset_types = isProductCreate.value ? ['image', 'aplus', 'video'] : ['image']
-  templates.value = await fetchActiveTemplates()
+  templates.value = await fetchActiveTemplates({ force: true })
 
   const results = await Promise.allSettled([
     fetchDefaultImageModel(),

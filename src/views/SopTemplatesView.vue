@@ -95,7 +95,7 @@ const isMotherTemplate = computed(
 async function load() {
   loading.value = true
   try {
-    list.value = await fetchAllTemplates()
+    list.value = await fetchAllTemplates({ force: true })
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载失败')
   } finally {

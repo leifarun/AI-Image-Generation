@@ -199,6 +199,17 @@ export async function createTask(input: CreateTaskInput): Promise<string> {
   if (imageRequested && !input.template_id) {
     throw new Error('请选择指令模板')
   }
+  if (imageRequested && !input.subtemplate_ids?.length) {
+    const { data: activeChildren } = await supabase
+      .from('sop_templates')
+      .select('id')
+      .eq('parent_id', input.template_id)
+      .eq('is_active', true)
+      .limit(1)
+    if (activeChildren?.length) {
+      throw new Error('请至少勾选一张要生成的图片')
+    }
+  }
   const productTitle = input.product_title?.trim() ?? ''
   const brandName = input.brand_name?.trim() ?? ''
   const productBullets = (input.product_bullets ?? []).map((item) => item.trim()).filter(Boolean)
