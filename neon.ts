@@ -33,7 +33,7 @@ export default defineConfig({
     'process-fallback': {
       type: 'schedule',
       function: 'api',
-      cron: '0 * * * *',
+      cron: '*/2 * * * *',
       functionPath: '/trigger/process',
       enabled: true
     }

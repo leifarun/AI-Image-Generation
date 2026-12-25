@@ -7,7 +7,7 @@
 - 浏览器数据库访问：Neon Data API + RLS
 - 图片：Neon Object Storage 私有桶 `task-results`、`task-references`
 - 后端：Neon Function `api`（任务处理、图片签名/上传、管理员账号辅助）
-- 定时兜底：Neon Function Trigger `process-fallback`，每小时执行；无标记时做一次轻量自愈检查
+- 定时兜底：Neon Function Trigger `process-fallback`，每 2 分钟执行；无标记时做一次轻量自愈检查
 
 ## 首次配置
 
