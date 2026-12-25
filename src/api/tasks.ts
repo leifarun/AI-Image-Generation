@@ -50,10 +50,10 @@ export interface TaskRow {
   result_thumbnail_paths?: string[] | null
   /** 关联查询得到的模板名与提交人姓名 */
   template_name?: string
-  submitter_name?: string
+  submitter_name?: string | null
   submitter_department?: string | null
   submitter_work_group?: string | null
-  creator_name?: string
+  creator_name?: string | null
 }
 
 export interface TaskResultRow {
@@ -169,7 +169,30 @@ export async function fetchTasks(query: TaskListQuery): Promise<TaskListResult> 
   const { data, error, count } = await builder
   if (error) throw new Error(error.message)
 
-  return { rows: (data ?? []) as TaskRow[], total: count ?? 0 }
+  const rows = (data ?? []) as TaskRow[]
+  if (!rows.length) return { rows, total: count ?? 0 }
+
+  // task_view uses security_invoker, so profiles RLS hides other employees' fields.
+  // Fetch only profile summaries attached to these already-visible task rows.
+  const { data: submitterInfo, error: submitterError } = await supabase.rpc(
+    'get_task_submitter_info',
+    { p_task_ids: rows.map((row) => row.id) }
+  )
+  if (submitterError) throw new Error(submitterError.message)
+  const submitterByTaskId = new Map(
+    ((submitterInfo ?? []) as Array<{
+      task_id: string
+      submitter_name: string | null
+      creator_name: string | null
+      submitter_department: string | null
+      submitter_work_group: string | null
+    }>).map((item) => [item.task_id, item])
+  )
+
+  return {
+    rows: rows.map((row) => ({ ...row, ...submitterByTaskId.get(row.id) })),
+    total: count ?? 0
+  }
 }
 
 export interface CreateTaskInput {
