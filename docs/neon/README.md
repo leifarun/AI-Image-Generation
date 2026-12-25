@@ -8,6 +8,7 @@
 - 图片：Neon Object Storage 私有桶 `task-results`、`task-references`
 - 后端：Neon Function `api`（任务处理、图片签名/上传、管理员账号辅助）
 - 定时兜底：Neon Function Trigger `process-fallback`，每 2 分钟执行；无标记时做一次轻量自愈检查
+- 队列领取：`claim_next_task()` 只续跑仍有缺图或待重做目标的部分任务；已结束的部分失败任务不会阻塞新任务
 
 ## 首次配置
 

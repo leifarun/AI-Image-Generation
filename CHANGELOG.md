@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-25
+
+### 修复
+
+- 队列不再重复领取已结束且所有图片均有结果的 `partial_failure` / `partial_success` 任务，避免每轮 Worker 空转并长期饿死后续任务。
+- `pending_fetch` 优先于部分任务的恢复队列；仍缺图或存在待完成重做目标的部分任务继续可恢复。
+
+### 数据库
+
+- 新增 `docs/neon/0008_prevent_terminal_task_queue_starvation.sql`，修正 `claim_next_task()` 的终态判断和队列优先级。
+
+### 验证
+
+- `npm run typecheck`、`npm run build` 通过。
+- Neon 主分支已应用迁移；`CCAY594D-A-ANDY-2` 保持 `partial_failure`（3/3 有结果），后续的 `CLAS58EO-A-ANMY-1` 已运行并变为 `succeeded`。
+
 ## [0.2.16] - 2026-12-25
 
 ### 修复

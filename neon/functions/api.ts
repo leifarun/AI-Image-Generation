@@ -181,7 +181,7 @@ app.post('/trigger/process', async (c) => {
   const parsed = await parseTriggerDelivery(c.req.raw)
   if (!parsed.ok) return c.text(parsed.error, parsed.error === 'invalid_body' ? 400 : 401)
   try {
-    // 每小时兜底即使缺少标记也做一次轻量自愈检查，避免唤醒异常导致任务永久滞留。
+    // 定时兜底即使缺少标记也做一次轻量自愈检查，避免唤醒异常导致任务永久滞留。
     const processed = await processQueue({ scanWithoutMarker: true })
     return c.json({ ok: true, processed })
   } catch (error) {
