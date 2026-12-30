@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-30
+
+### 修复
+
+- 单张下载的图片命名同样改为跟随子模板在母模板中的顺序（首图 = 01），与批量下载保持一致；不再使用对象存储内部 `resultId` 作为文件名。
+- 没有 `subtemplate_id` 的历史任务结果回退到对象路径最后一段，保持旧行为。
+
+### 数据库
+
+- 新增 `docs/neon/0010_single_download_subtemplate_naming.sql`，重写 `get_object_download_payload()` 的命名逻辑。
+
+### 验证
+
+- `npm run typecheck`、`npm run build` 通过。
+- Neon 主分支已应用迁移；实测跳过首图的任务（`B0F8ZHRRHW`）单张下载命名为 `image-02.jpg` … `image-07.jpg`。
+
 ## [0.2.18] - 2026-12-30
 
 ### 修复
