@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-30
+
+### 修复
+
+- 批量下载的图片命名改为跟随子模板在母模板中的顺序（首图 = 01）：跳过首图、只生成 6 张时，文件名保留为 `image-02.jpg` … `image-07.jpg`，不再按生成完成时间从 01 重新编号。
+- 没有 `subtemplate_id` 的历史任务结果仍按生成顺序回退编号，保持旧行为不变。
+
+### 数据库
+
+- 新增 `docs/neon/0009_zip_naming_follows_subtemplate_order.sql`，重写 `get_task_zip_payload()` 的命名逻辑。
+
+### 验证
+
+- `npm run typecheck`、`npm run build` 通过。
+- Neon 主分支已应用迁移；实测跳过首图的任务（`B0F8ZHRRHW`）6 张图命名为 `image-02.jpg` … `image-07.jpg`。
+
 ## [0.2.17] - 2026-12-25
 
 ### 修复
