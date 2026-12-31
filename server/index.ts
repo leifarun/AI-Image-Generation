@@ -34,6 +34,29 @@ app.use('/auth/*', cors({
   ],
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 }))
+app.get('/auth/token/anonymous', async (c) => {
+  try {
+    const now = Math.floor(Date.now() / 1000)
+    const signed = await auth.api.signJWT({
+      body: {
+        payload: {
+          role: 'anonymous',
+          iat: now
+        }
+      }
+    })
+    const payload = JSON.parse(Buffer.from(signed.token.split('.')[1], 'base64url').toString('utf8')) as {
+      exp?: number
+    }
+    return c.json({
+      token: signed.token,
+      expires_at: typeof payload.exp === 'number' ? payload.exp : now + 900
+    })
+  } catch (error) {
+    console.error('[auth] anonymous token failed:', error)
+    return c.json({ error: 'anonymous token unavailable' }, 500)
+  }
+})
 app.on(['GET', 'POST'], '/auth/*', (c) => auth.handler(c.req.raw))
 app.route('/', neonApi)
 

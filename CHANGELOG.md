@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
+### 修复
+
+- 修复自托管登录第一步 `get_user_email_by_login_id` 被客户端本地拦截（`AuthRequiredError`）导致始终提示“登录名或密码错误”的问题。
+- Better Auth 新增 `/auth/token/anonymous` 匿名 JWT 端点；前端自托管客户端启用匿名访问，使用 `role=anonymous` 的短期 JWT 调用登录名反查 RPC。
+- 已验证匿名 token 获取、登录 ID 反查 RPC、真实账号密码登录、Cookie 会话恢复与 JWT 获取全链路通过。
+
 ## [0.3.1] - 2026-12-31
 
 ### 上线核对

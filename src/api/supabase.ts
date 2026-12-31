@@ -15,7 +15,9 @@ export const neonClient = (
   isSelfhostMode
     ? createClient({
         auth: {
-          url: `${selfhostBaseUrl}/auth`
+          url: `${selfhostBaseUrl}/auth`,
+          // 登录前需要通过匿名 JWT 调用登录 ID → 内部邮箱的 RPC。
+          allowAnonymous: true
         },
         dataApi: {
           url: `${selfhostBaseUrl}/rest/v1`
