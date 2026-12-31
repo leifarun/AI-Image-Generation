@@ -27,5 +27,9 @@ npm run preview
 
 ## 部署
 
-推送到 GitHub 仓库的 `main` 分支后，`.github/workflows/deploy-pages.yml`
-会自动构建并发布到 GitHub Pages。后端部署见 `docs/neon/README.md`。
+前端推送到 GitHub 仓库的 `main` 分支后，`.github/workflows/deploy-pages.yml`
+会自动构建并发布到 GitHub Pages。
+
+当前生产后端采用自托管方案（Docker PostgreSQL + PostgREST + Better Auth +
+Node API/Worker），部署说明与迁移脚本见 `deploy/selfhost/README.md`。
+旧的 Neon 部署说明保留在 `docs/neon/README.md` 作为回滚参考。

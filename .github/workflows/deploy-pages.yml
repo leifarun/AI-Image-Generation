@@ -37,13 +37,6 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-      - name: Typecheck Neon Functions
-        run: >-
-          npx --no-install tsc --ignoreConfig --noEmit
-          --module esnext --moduleResolution bundler --target es2022
-          --skipLibCheck --allowSyntheticDefaultImports
-          neon/functions/api.ts neon/functions/worker.ts
-
       - name: Build
         run: npm run build
         env:

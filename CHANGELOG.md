@@ -6,6 +6,36 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+### 新增
+
+- 新增 Docker 自托管运行栈：PostgreSQL 17、PostgREST、Node 后端（Better Auth + 任务 API + Worker 调度）、宿主机 Nginx 与本地图片目录。
+- 前端继续部署 GitHub Pages；配置 `VITE_SELFHOST_BASE_URL` 后，通过自托管 Better Auth 与 PostgREST 访问数据，原 `@neon/neon-js` 客户端和现有 RLS/RPC 调用保持兼容。
+- 新增 Better Auth 自托管配置：邮箱密码登录、管理员插件、JWT 插件、Ed25519 JWKS、跨域 Cookie、UUID 用户 ID 与自动数据库迁移。
+- 新增本地对象存储适配层，保留 `neon://task-results/...`、`neon://task-references/...` 路径格式，图片改为后端签名 URL 访问，不再公开目录直读。
+- 新增 Neon 数据库导入脚本、对象存储迁移脚本、PostgreSQL 角色初始化脚本和短期 IP 证书续期配置。
+- Worker 改为同进程串行调度，每 10 秒检查队列、每 2 分钟自愈扫描；服务账号 JWT 由本机 Better Auth 直接签发，不再依赖 Neon 工作账号登录。
+
+### 部署
+
+- 服务端使用 Ubuntu 26.04，2GB swap、Docker Compose、Nginx 与容器内 Node 常驻进程。
+- `https://8.163.80.168` 已配置 Let's Encrypt 短期 IP 证书（约 6 天有效），systemd 定时器每天两次续期。
+- `/auth/*` 代理自建 Better Auth，`/rest/v1/*` 代理 PostgREST，`/api/*` 代理任务、图片上传/下载与 Worker 接口。
+- 数据库、后端和图片目录均只绑定本机或 Docker 内网，公网只开放 80/443。
+
+### 验证
+
+- `npm run typecheck` 通过（前端 + 服务端）。
+- `npm run test:unit` 通过（24 项）。
+- `npm run build` 通过。
+- 服务器健康检查 `/healthz`、`/api/health`、`/auth/jwks` 通过。
+- 使用真实 `@neon/neon-js` 客户端完成自托管登录，成功获取会话与 JWT；PostgREST 使用该 JWT 通过 RLS 查询，匿名访问被拒绝。
+- `certbot renew --dry-run` 模拟续期通过。
+- 已完成 Neon 数据迁移：profiles 28、tasks 292、task_results 1320、sop_templates 8、system_settings 21、task_cost_events 1437、task_download_blobs 1309、auth_users 28。
+- 已迁移 Neon Object Storage 对象 2788 个（约 578 MB）；数据库引用的 2740 个唯一本地对象路径全部存在。
+- PostgREST 已加载 12 个关系与 34 个函数；匿名公共配置 RPC 正常，匿名访问任务视图被 401 拒绝，服务账号 JWT 可正常读取任务视图，本地对象签名下载返回 JPEG 200。
+
 ## [0.2.19] - 2026-12-30
 
 ### 修复

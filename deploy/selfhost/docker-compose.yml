@@ -1,0 +1,102 @@
+name: ai-image
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ai-postgres
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER:-app_user}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      AUTHENTICATOR_PASSWORD: ${AUTHENTICATOR_PASSWORD}
+      TZ: Asia/Shanghai
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - max_connections=50
+      - -c
+      - timezone=Asia/Shanghai
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    cpus: 0.8
+    networks:
+      - ai
+
+  postgrest:
+    image: postgrest/postgrest:v12.2.12
+    container_name: ai-postgrest
+    restart: always
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${AUTHENTICATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anonymous
+      PGRST_JWT_SECRET: "@/shared/jwks.json"
+      PGRST_DB_POOL: 8
+      PGRST_LOG_LEVEL: info
+      PGRST_SERVER_CORS_ALLOWED_ORIGINS: "https://leifarun.github.io,http://localhost:4173,http://localhost:5173"
+    volumes:
+      - ./shared:/shared:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3001:3000"
+    mem_limit: 128m
+    cpus: 0.2
+    networks:
+      - ai
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-backend
+    restart: always
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      IMAGE_STORAGE_DIR: /data/images
+      WORKER_POLL_MS: 10000
+      PORT: 3000
+    volumes:
+      - ./images:/data/images
+      - ./shared:/shared
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "const fs=require('fs');fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok&&fs.statSync('/shared/jwks.json').size>0?0:1)).catch(()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    mem_limit: 900m
+    cpus: 1.0
+    networks:
+      - ai
+
+networks:
+  ai:
+    driver: bridge

@@ -1,12 +1,17 @@
 import { requireSupabase } from '@/api/supabase'
 import JSZip from 'jszip'
 
-const apiBase = ((import.meta.env.VITE_NEON_API_FUNCTION_URL as string | undefined) || '')
+const selfhostBaseUrl = ((import.meta.env.VITE_SELFHOST_BASE_URL as string | undefined) || '')
   .replace(/\/+$/, '')
+const apiBase = (
+  selfhostBaseUrl
+    ? `${selfhostBaseUrl}/api`
+    : ((import.meta.env.VITE_NEON_API_FUNCTION_URL as string | undefined) || '')
+).replace(/\/+$/, '')
 
 function requireApiBase(): string {
   if (!apiBase) {
-    throw new Error('Neon 后端函数未配置：请设置 VITE_NEON_API_FUNCTION_URL')
+    throw new Error('后端地址未配置：请设置 VITE_SELFHOST_BASE_URL 或 VITE_NEON_API_FUNCTION_URL')
   }
   return apiBase
 }

@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "moduleResolution": "bundler",
+    "allowSyntheticDefaultImports": true,
+    "noEmit": true
+  },
+  "include": [
+    "server/**/*.ts",
+    "neon/functions/**/*.ts",
+    "supabase/functions/process-task/model-pricing.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

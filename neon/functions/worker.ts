@@ -11,22 +11,20 @@ import {
   PutObjectCommand,
   S3Client
 } from '@aws-sdk/client-s3'
-import { attachDatabasePool } from '@neon/functions'
 import { fetchWithToken, NeonPostgrestClient } from '@neon/neon-js'
 import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { Image } from 'imagescript'
 import { Pool } from 'pg'
+import { LocalS3Client } from '../../server/localS3'
+import { auth } from '../../server/auth'
 import {
   FOURS_API_GEMINI_IMAGE_MODEL_IDS,
   FOURS_API_OPENAI_IMAGE_MODEL_IDS,
   getImageModelPrice
 } from '../../supabase/functions/process-task/model-pricing'
 
-const NEON_AUTH_BASE_URL = process.env.NEON_AUTH_BASE_URL || ''
 const NEON_DATA_API_URL = process.env.NEON_DATA_API_URL || ''
-const WORKER_EMAIL = process.env.NEON_WORKER_EMAIL || ''
-const WORKER_PASSWORD = process.env.NEON_WORKER_PASSWORD || ''
 const ARK_API_KEY = process.env.ARK_API_KEY || ''
 const ARK_BASE_URL = process.env.ARK_BASE_URL || 'https://ark.cn-beijing.volces.com/api/v3'
 const FOURS_API_KEY = process.env.FOURS_API_KEY || process.env.RELAY_API_KEY || ''
@@ -60,10 +58,7 @@ const REFERENCE_IMAGE_JPEG_QUALITY = 88
 const REFERENCE_IMAGE_MAX_TOTAL_BYTES = 8 * 1024 * 1024
 
 // 诊断：确认关键环境变量是否注入（不打印明文，只看是否存在）
-console.log('[诊断] NEON_AUTH_BASE_URL 存在:', !!NEON_AUTH_BASE_URL)
 console.log('[诊断] NEON_DATA_API_URL 存在:', !!NEON_DATA_API_URL)
-console.log('[诊断] NEON_WORKER_EMAIL 存在:', !!WORKER_EMAIL)
-console.log('[诊断] NEON_WORKER_PASSWORD 存在:', !!WORKER_PASSWORD)
 console.log('[诊断] ARK_API_KEY 存在:', !!ARK_API_KEY)
 console.log('[诊断] FOURS_API_KEY 存在:', !!FOURS_API_KEY)
 
@@ -72,26 +67,30 @@ let workerJwtExpiresAt = 0
 
 async function getWorkerJwt(): Promise<string> {
   if (workerJwt && Date.now() < workerJwtExpiresAt - 30_000) return workerJwt
-  if (!NEON_AUTH_BASE_URL || !NEON_DATA_API_URL || !WORKER_EMAIL || !WORKER_PASSWORD) {
-    throw new Error('Neon 工作账号或服务地址未配置')
-  }
-  const origin = 'https://leifarun.github.io'
-  const signIn = await fetch(`${NEON_AUTH_BASE_URL}/sign-in/email`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify({ email: WORKER_EMAIL, password: WORKER_PASSWORD })
+  if (!NEON_DATA_API_URL) throw new Error('NEON_DATA_API_URL 未配置')
+  const profile = await downloadDb.query(
+    `select auth_user_id
+       from public.profiles
+      where is_service = true
+        and status = 'active'
+        and auth_user_id is not null
+      order by created_at
+      limit 1`
+  )
+  const subject = String(profile.rows[0]?.auth_user_id || '')
+  if (!subject) throw new Error('未找到启用中的后台服务账号')
+  const signed = await auth.api.signJWT({
+    body: {
+      payload: {
+        sub: subject,
+        iat: Math.floor(Date.now() / 1000),
+        role: 'authenticated',
+        email: 'worker@selfhost.local',
+        name: 'AI Image Worker'
+      }
+    }
   })
-  if (!signIn.ok) throw new Error(`Neon 工作账号登录失败（${signIn.status}）`)
-  const setCookies = typeof signIn.headers.getSetCookie === 'function'
-    ? signIn.headers.getSetCookie()
-    : [signIn.headers.get('set-cookie') || '']
-  const cookie = setCookies[0]?.split(';')[0]
-  if (!cookie) throw new Error('Neon 工作账号未返回会话 Cookie')
-  const session = await fetch(`${NEON_AUTH_BASE_URL}/get-session`, {
-    headers: { Cookie: cookie, Origin: origin }
-  })
-  const jwt = session.headers.get('set-auth-jwt') || ''
-  if (!session.ok || !jwt) throw new Error('Neon 工作账号未返回 JWT')
+  const jwt = signed.token
   const payload = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'))
   workerJwt = jwt
   workerJwtExpiresAt = Number(payload.exp || 0) * 1000
@@ -109,18 +108,20 @@ const supabase = new NeonPostgrestClient({
 
 const workerProxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy
 const workerProxyAgent = workerProxyUrl ? new HttpsProxyAgent(workerProxyUrl) : undefined
-const s3 = new S3Client({
-  region: process.env.AWS_REGION,
-  endpoint: process.env.AWS_ENDPOINT_URL_S3,
-  forcePathStyle: true,
-  requestHandler: workerProxyAgent
-    ? new NodeHttpHandler({ httpAgent: workerProxyAgent, httpsAgent: workerProxyAgent })
-    : undefined,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
-  }
-})
+const s3 = (process.env.IMAGE_STORAGE_DIR
+  ? new LocalS3Client(process.env.IMAGE_STORAGE_DIR)
+  : new S3Client({
+      region: process.env.AWS_REGION,
+      endpoint: process.env.AWS_ENDPOINT_URL_S3,
+      forcePathStyle: true,
+      requestHandler: workerProxyAgent
+        ? new NodeHttpHandler({ httpAgent: workerProxyAgent, httpsAgent: workerProxyAgent })
+        : undefined,
+      credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
+      }
+    })) as unknown as S3Client
 
 const QUEUE_MARKER_BUCKET = 'task-references'
 const QUEUE_MARKER_KEY = 'queue/pending'
@@ -128,9 +129,8 @@ const QUEUE_MARKER_KEY = 'queue/pending'
 const downloadDb = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 2,
-  ssl: { rejectUnauthorized: false }
+  ssl: process.env.DATABASE_SSL === 'false' ? undefined : { rejectUnauthorized: false }
 })
-attachDatabasePool(downloadDb)
 
 async function hasQueueMarker(): Promise<boolean> {
   try {
@@ -295,7 +295,22 @@ interface RuntimeSettings {
 }
 
 // ---------- 队列处理 ----------
+let queueRunning = false
+
 export async function processQueue(options: {
+  force?: boolean
+  scanWithoutMarker?: boolean
+} = {}): Promise<number> {
+  if (queueRunning) return 0
+  queueRunning = true
+  try {
+    return await processQueueInternal(options)
+  } finally {
+    queueRunning = false
+  }
+}
+
+async function processQueueInternal(options: {
   force?: boolean
   scanWithoutMarker?: boolean
 } = {}): Promise<number> {

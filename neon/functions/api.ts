@@ -1,6 +1,5 @@
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import { attachDatabasePool } from '@neon/functions'
 import { parseTriggerDelivery } from '@neon/functions/triggers'
 import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { Hono, type Context } from 'hono'
@@ -8,37 +7,59 @@ import { cors } from 'hono/cors'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { Pool } from 'pg'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { LocalS3Client } from '../../server/localS3'
 import { processQueue } from './worker'
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 3,
-  ssl: { rejectUnauthorized: false }
+  ssl: process.env.DATABASE_SSL === 'false' ? undefined : { rejectUnauthorized: false }
 })
-attachDatabasePool(pool)
 
 const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy
 const proxyAgent = proxyUrl ? new HttpsProxyAgent(proxyUrl) : undefined
-const s3 = new S3Client({
-  forcePathStyle: true,
-  requestHandler: proxyAgent
-    ? new NodeHttpHandler({ httpAgent: proxyAgent, httpsAgent: proxyAgent })
-    : undefined
-})
+const s3 = (process.env.IMAGE_STORAGE_DIR
+  ? new LocalS3Client(process.env.IMAGE_STORAGE_DIR)
+  : new S3Client({
+      forcePathStyle: true,
+      requestHandler: proxyAgent
+        ? new NodeHttpHandler({ httpAgent: proxyAgent, httpsAgent: proxyAgent })
+        : undefined
+    })) as unknown as S3Client
 const jwks = createRemoteJWKSet(new URL(process.env.NEON_AUTH_JWKS_URL || ''))
-const issuer = new URL(process.env.NEON_AUTH_BASE_URL || '').origin
+const issuer = process.env.AUTH_ISSUER || new URL(process.env.NEON_AUTH_BASE_URL || '').origin
 const allowedBuckets = new Set(['task-results', 'task-references'])
 const app = new Hono()
 
+const corsOrigins = [
+  'https://leifarun.github.io',
+  'http://localhost:4173',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173'
+]
+for (const value of (process.env.TRUSTED_ORIGINS || '').split(',')) {
+  const trimmed = value.trim().replace(/\/+$/, '')
+  if (trimmed && !corsOrigins.includes(trimmed)) corsOrigins.push(trimmed)
+}
+
 app.use('*', cors({
-  origin: [
-    'https://leifarun.github.io',
-    'http://localhost:4173',
-    'http://localhost:5173',
-    'http://127.0.0.1:5173'
+  origin: corsOrigins,
+  credentials: true,
+  allowHeaders: [
+    'Authorization',
+    'Content-Type',
+    'Accept',
+    'Accept-Profile',
+    'Content-Profile',
+    'Prefer',
+    'Range',
+    'X-Client-Info',
+    'X-Force-Fetch',
+    'X-Neon-Client-Info',
+    'X-Supabase-Api-Version'
   ],
-  allowHeaders: ['Authorization', 'Content-Type'],
-  allowMethods: ['GET', 'POST', 'PUT', 'OPTIONS']
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 }))
 
 app.get('/', (c) => c.json({ ok: true, service: 'neon-api' }))
@@ -101,6 +122,23 @@ function cleanPath(value: unknown): string {
   return path
 }
 
+function signLocalObjectUrl(bucket: string, objectPath: string): string {
+  const publicBaseUrl = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '')
+  const secret = process.env.STORAGE_URL_SECRET || ''
+  if (!publicBaseUrl || !secret) throw new Error('本地对象存储签名配置缺失')
+  const expires = Math.floor(Date.now() / 1000) + 3600
+  const signature = createHmac('sha256', secret)
+    .update(`${bucket}\n${objectPath}\n${expires}`)
+    .digest('hex')
+  const query = new URLSearchParams({
+    bucket,
+    path: objectPath,
+    exp: String(expires),
+    sig: signature
+  })
+  return `${publicBaseUrl}/api/storage/object?${query.toString()}`
+}
+
 app.put('/storage/upload', async (c) => {
   try {
     const caller = await authenticate(c.req.raw)
@@ -135,11 +173,13 @@ async function signDownloads(c: Context) {
     if (!allowedBuckets.has(bucket)) return c.json({ error: '不允许访问该存储桶' }, 400)
     const paths = (access.paths || []).slice(0, 200).map(cleanPath)
     const expiresIn = 3600
-    const urls = await Promise.all(paths.map((Key) => getSignedUrl(
-      s3,
-      new GetObjectCommand({ Bucket: bucket, Key }),
-      { expiresIn }
-    )))
+    const urls = process.env.IMAGE_STORAGE_DIR
+      ? paths.map((objectPath) => signLocalObjectUrl(bucket, objectPath))
+      : await Promise.all(paths.map((Key) => getSignedUrl(
+          s3,
+          new GetObjectCommand({ Bucket: bucket, Key }),
+          { expiresIn }
+        )))
     const callback = c.req.method === 'GET' ? c.req.query('callback') : ''
     if (callback) {
       if (!/^[A-Za-z_$][\w$]*$/.test(callback)) return c.text('invalid callback', 400)
@@ -156,6 +196,43 @@ async function signDownloads(c: Context) {
 }
 
 app.get('/storage/sign-download', signDownloads)
+
+app.get('/storage/object', async (c) => {
+  try {
+    const bucket = c.req.query('bucket') || ''
+    const objectPath = cleanPath(c.req.query('path'))
+    const expires = Number(c.req.query('exp') || 0)
+    const signature = c.req.query('sig') || ''
+    if (!allowedBuckets.has(bucket) || !Number.isFinite(expires) || expires < Math.floor(Date.now() / 1000)) {
+      return c.json({ error: '图片地址已过期' }, 401)
+    }
+    const secret = process.env.STORAGE_URL_SECRET || ''
+    if (!secret) return c.json({ error: '对象签名未配置' }, 500)
+    const expected = createHmac('sha256', secret)
+      .update(`${bucket}\n${objectPath}\n${expires}`)
+      .digest()
+    let supplied: Buffer
+    try {
+      supplied = Buffer.from(signature, 'hex')
+    } catch {
+      return c.json({ error: '图片签名无效' }, 401)
+    }
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      return c.json({ error: '图片签名无效' }, 401)
+    }
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: objectPath }))
+    if (!object.Body) throw new Error('对象内容为空')
+    const bytes = await object.Body.transformToByteArray()
+    const body = new Uint8Array(bytes)
+    return c.body(body, 200, {
+      'Content-Type': object.ContentType || 'image/jpeg',
+      'Cache-Control': 'private, max-age=3600'
+    })
+  } catch (error) {
+    console.error('[storage/object]', error)
+    return c.json({ error: '图片不存在' }, 404)
+  }
+})
 
 async function runWorker(c: Context) {
   try {
