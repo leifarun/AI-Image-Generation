@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
+### 上线核对
+
+- 完成最终增量同步并切换 GitHub Pages 到自托管后端；最终数据为 profiles 28、tasks 310、task_results 1375、task_cost_events 1500、task_download_blobs 1363、auth_users 28。
+- 完成对象存储增量迁移：累计 2922 个对象、约 610 MB；数据库引用的 2866 个唯一图片路径全部存在。
+- 4SAPI 在当前服务器网络使用可达的 `https://4sapi.net` 作为 API Base；自托管 Worker 已通过一次 GPT Image 2.6 Flare 单张真实出图回归，成功写入原图与缩略图，测试任务及文件已清理。
+- 自托管 Worker 已开启；线上 `https://leifarun.github.io/AI-Image-Generation/` 已加载自托管地址，公共登录查询、Auth JWKS、PostgREST RPC 与健康检查均通过。
+
 ## [0.3.0] - 2026-12-31
 
 ### 新增
